@@ -8,7 +8,7 @@ import {
   getAuth, RecaptchaVerifier, signInWithPhoneNumber, 
   onAuthStateChanged, signOut 
 } from 'firebase/auth';
-//d
+
 // TODO: Replace with your actual Firebase config from Project Settings
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
