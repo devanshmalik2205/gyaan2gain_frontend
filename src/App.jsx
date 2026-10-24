@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Home, Search, Calendar, User, ArrowRight, BookOpen, 
-  LogOut, Lock, X
+  LogOut, Lock, X, Check, ArrowLeft, Briefcase, GraduationCap, ChevronLeft, Plus
 } from 'lucide-react';
 import { initializeApp } from 'firebase/app';
 import { 
@@ -25,7 +25,6 @@ import logoLight from './assets/Gyan2Gain_light.png';
 import logoDark from './assets/Gyan2Gain_dark.png';
 import gyaanAnimation from './assets/gyaan2gain.gif';
 
-// TODO: Replace with your actual Firebase config from Project Settings
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
@@ -44,27 +43,24 @@ try {
   console.warn("Firebase initialization skipped (missing config).");
 }
 
-const BACKEND_URL = "https://your-backend-url.onrender.com";
+// Uses VITE_API_URL from .env, falls back to local server if not found
+const BACKEND_URL = import.meta.env.VITE_API_URL || "http://localhost:10000";
 
-const LoginPage = ({ onLoginSuccess, onGuestLogin, onBack }) => {
+// Generic UUID generator for custom skills generated on the frontend
+const generateUUID = () => {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+    const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
+    return v.toString(16);
+  });
+};
+
+const LoginPage = ({ onGuestLogin, onBack }) => {
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const { isDark } = useTheme(); // Hook to check current mode
-
-  const syncWithBackend = async (user) => {
-    try {
-      const idToken = await user.getIdToken();
-      await fetch(`${BACKEND_URL}/api/me`, {
-        method: 'GET',
-        headers: { 'Authorization': `Bearer ${idToken}` }
-      });
-    } catch (backendErr) {
-      console.warn("Backend not reachable. Proceeding with Firebase auth only.");
-    }
-  };
+  const { isDark } = useTheme();
 
   const handleEmailAuth = async (e) => {
     e.preventDefault();
@@ -76,18 +72,14 @@ const LoginPage = ({ onLoginSuccess, onGuestLogin, onBack }) => {
     setLoading(true);
 
     try {
-      let result;
       if (isSignUp) {
-        result = await createUserWithEmailAndPassword(auth, email, password);
+        await createUserWithEmailAndPassword(auth, email, password);
       } else {
-        result = await signInWithEmailAndPassword(auth, email, password);
+        await signInWithEmailAndPassword(auth, email, password);
       }
-      await syncWithBackend(result.user);
-      onLoginSuccess(result.user);
     } catch (err) {
       console.error(err);
       setError(err.message.replace("Firebase: ", ""));
-    } finally {
       setLoading(false);
     }
   };
@@ -97,13 +89,10 @@ const LoginPage = ({ onLoginSuccess, onGuestLogin, onBack }) => {
     setLoading(true);
     try {
       const provider = new GoogleAuthProvider();
-      const result = await signInWithPopup(auth, provider);
-      await syncWithBackend(result.user);
-      onLoginSuccess(result.user);
+      await signInWithPopup(auth, provider);
     } catch (err) {
       console.error(err);
       setError(err.message.replace("Firebase: ", ""));
-    } finally {
       setLoading(false);
     }
   };
@@ -112,14 +101,12 @@ const LoginPage = ({ onLoginSuccess, onGuestLogin, onBack }) => {
     <div className="flex h-[100dvh] w-full bg-white dark:bg-[#05060b] overflow-hidden font-sans text-slate-900 dark:text-white transition-colors duration-300 relative">
       
       {/* Left Side - Full Cover Animation Panel (Hidden on Mobile) */}
-      <div className="hidden lg:flex flex-col justify-between w-[45%] relative overflow-hidden shrink-0 p-10 xl:p-12 shadow-[20px_0_40px_rgba(0,0,0,0.1)] z-30">
-         {/* Full bleed background animation */}
+      <div className="hidden lg:flex flex-col justify-between w-[45%] relative overflow-hidden shrink-0 p-10 xl:p-12 shadow-[20px_0_40px_rgba(0,0,0,0.1)] z-30 h-[100dvh]">
          <img 
            src={gyaanAnimation} 
            alt="Gyaan2Gain Experience" 
            className="absolute inset-0 w-full h-full object-cover z-0" 
          />
-         {/* Gradient Overlay for text readability */}
          <div className="absolute inset-0 bg-gradient-to-b from-indigo-950/70 via-indigo-950/30 to-indigo-950/90 dark:from-[#05060b]/80 dark:via-[#05060b]/50 dark:to-[#05060b]/95 z-0 pointer-events-none"></div>
          
          <div className="z-10 flex items-center gap-2 text-white/90 hover:text-white transition-colors cursor-pointer w-fit drop-shadow-md" onClick={onBack}>
@@ -132,26 +119,21 @@ const LoginPage = ({ onLoginSuccess, onGuestLogin, onBack }) => {
          </div>
       </div>
 
-      {/* Right Side - Auth Panel (Responsive to full width on mobile) */}
-      <div className="w-full lg:w-[55%] h-full flex flex-col relative z-20 transition-colors duration-300">
-        
-        {/* Header strictly for Theme Toggle now */}
+      {/* Right Side - Auth Panel */}
+      <div className="w-full lg:w-[55%] h-[100dvh] flex flex-col relative z-20 transition-colors duration-300 overflow-y-auto">
         <div className="w-full px-6 py-6 md:px-10 lg:px-16 flex justify-end items-center shrink-0">
            <div className="flex items-center gap-4">
              <ThemeToggle />
            </div>
         </div>
 
-        {/* Mobile Back Button (Only shows when left panel is hidden) */}
         <button onClick={onBack} className="lg:hidden absolute top-8 left-6 flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-slate-800 dark:text-gray-500 dark:hover:text-white transition-colors uppercase tracking-wider">
           <ArrowRight className="w-4 h-4 rotate-180" /> Back
         </button>
 
-{/* Form Container - Center aligned vertically */}
-        <div className="flex-1 flex flex-col justify-center items-center px-6 sm:px-12 w-full max-w-md mx-auto -mt-10">
-          <div className="w-full relative flex flex-col items-center lg:items-start">
+        <div className="flex-1 flex flex-col justify-center items-center px-6 sm:px-12 w-full max-w-md mx-auto py-8">
+          <div className="w-full relative flex flex-col items-center">
             
-{/* Dynamic Logo specifically inside the form area - Centered for all screen sizes */}
             <div className="w-full flex justify-center mb-8">
               <img 
                 src={isDark ? logoDark : logoLight} 
@@ -180,7 +162,7 @@ const LoginPage = ({ onLoginSuccess, onGuestLogin, onBack }) => {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="Email or Username"
-                  className="w-full px-6 py-3.5 bg-transparent text-slate-900 placeholder-slate-400 border border-slate-200 rounded-full focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 dark:text-white dark:border-white/10 dark:placeholder-gray-500 dark:focus:border-indigo-500 outline-none transition-all text-sm font-medium hover:border-slate-300 dark:hover:border-white/20 shadow-sm"
+                  className="w-full px-6 py-4 bg-slate-50 text-slate-900 placeholder-slate-400 border border-slate-200 rounded-full focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 dark:bg-white/5 dark:text-white dark:border-white/10 dark:placeholder-gray-500 dark:focus:border-indigo-500 outline-none transition-all text-sm font-medium hover:border-slate-300 dark:hover:border-white/20 shadow-sm"
                 />
               </div>
               <div className="relative">
@@ -189,7 +171,7 @@ const LoginPage = ({ onLoginSuccess, onGuestLogin, onBack }) => {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Password"
-                  className="w-full px-6 py-3.5 bg-transparent text-slate-900 placeholder-slate-400 border border-slate-200 rounded-full focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 dark:text-white dark:border-white/10 dark:placeholder-gray-500 dark:focus:border-indigo-500 outline-none transition-all text-sm font-medium hover:border-slate-300 dark:hover:border-white/20 shadow-sm pr-12"
+                  className="w-full px-6 py-4 bg-slate-50 text-slate-900 placeholder-slate-400 border border-slate-200 rounded-full focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 dark:bg-white/5 dark:text-white dark:border-white/10 dark:placeholder-gray-500 dark:focus:border-indigo-500 outline-none transition-all text-sm font-medium hover:border-slate-300 dark:hover:border-white/20 shadow-sm pr-12"
                 />
                 <button type="button" className="absolute right-6 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:text-gray-500 dark:hover:text-gray-300 transition-colors">
                   <Lock className="w-4 h-4" />
@@ -205,7 +187,7 @@ const LoginPage = ({ onLoginSuccess, onGuestLogin, onBack }) => {
               )}
 
               <div className="pt-2">
-                <button type="submit" disabled={loading} className="w-full relative flex items-center justify-center gap-2 px-6 py-3.5 bg-gradient-to-r from-indigo-600 to-sky-500 text-white text-base font-bold rounded-full shadow-xl shadow-indigo-500/25 hover:shadow-indigo-500/40 hover:-translate-y-0.5 transition-all disabled:opacity-70 disabled:hover:translate-y-0 duration-300">
+                <button type="submit" disabled={loading} className="w-full relative flex items-center justify-center gap-2 px-6 py-4 bg-gradient-to-r from-indigo-600 to-sky-500 text-white text-base font-bold rounded-full shadow-xl shadow-indigo-500/25 hover:shadow-indigo-500/40 hover:-translate-y-0.5 transition-all disabled:opacity-70 disabled:hover:translate-y-0 duration-300">
                   {loading ? <Loader size={20} color="#ffffff" /> : (
                     <>
                       <ArrowRight className="w-5 h-5 absolute left-6 opacity-0" />
@@ -227,7 +209,7 @@ const LoginPage = ({ onLoginSuccess, onGuestLogin, onBack }) => {
                 type="button" 
                 onClick={handleGoogleAuth}
                 disabled={loading}
-                className="w-full flex items-center justify-center gap-3 px-6 py-3.5 bg-white text-slate-700 font-bold text-sm rounded-full border border-slate-200 hover:bg-slate-50 transition-all dark:bg-transparent dark:text-white dark:border-white/10 dark:hover:bg-white/5 shadow-sm"
+                className="w-full flex items-center justify-center gap-3 px-6 py-4 bg-white text-slate-700 font-bold text-sm rounded-full border border-slate-200 hover:bg-slate-50 transition-all dark:bg-transparent dark:text-white dark:border-white/10 dark:hover:bg-white/5 shadow-sm"
               >
                 <svg viewBox="0 0 24 24" className="w-4 h-4">
                   <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
@@ -239,7 +221,6 @@ const LoginPage = ({ onLoginSuccess, onGuestLogin, onBack }) => {
               </button>
             </div>
             
-            {/* Cleaned up action links */}
             <div className="mt-8 flex flex-col items-center gap-3 w-full">
               <div className="text-sm font-medium text-slate-500 dark:text-gray-400 text-center">
                 {isSignUp ? "Already have an account?" : "Don't have an account?"}{' '}
@@ -260,11 +241,9 @@ const LoginPage = ({ onLoginSuccess, onGuestLogin, onBack }) => {
                 Skip & Continue as Guest
               </button>
             </div>
-
           </div>
         </div>
 
-        {/* Footer */}
         <div className="w-full px-6 py-6 md:px-10 lg:px-16 flex justify-between items-center shrink-0 text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-gray-600">
            <span>© 2024-2026 Gyaan2Gain Inc.</span>
            <div className="flex gap-4 sm:gap-8">
@@ -277,6 +256,390 @@ const LoginPage = ({ onLoginSuccess, onGuestLogin, onBack }) => {
   );
 };
 
+
+// ==========================================
+// ONBOARDING FLOW COMPONENT (Redesigned)
+// ==========================================
+const OnboardingFlow = ({ user, onComplete, onLogout }) => {
+  const [step, setStep] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const [availableSkills, setAvailableSkills] = useState([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const { isDark } = useTheme();
+  
+  // Store objects to properly send custom skills to the backend
+  const [formData, setFormData] = useState({
+    fullName: user?.displayName || '',
+    username: '',
+    bio: '',
+    city: '',
+    teachSkills: [],
+    learnSkills: []
+  });
+
+  useEffect(() => {
+    const fetchSkills = async () => {
+      try {
+        const res = await fetch(`${BACKEND_URL}/api/skills`);
+        if (res.ok) {
+          const data = await res.json();
+          setAvailableSkills(data.skills || []);
+        }
+      } catch (err) {
+        console.error("Failed to fetch skills:", err);
+      }
+    };
+    fetchSkills();
+  }, []);
+
+  const handleNext = () => {
+    setSubmitError('');
+    if (step === 1 && (!formData.fullName || !formData.username)) {
+      setSubmitError("Please fill in your Full Name and Username to continue.");
+      return;
+    }
+    setStep(prev => Math.min(prev + 1, 3));
+  };
+  
+  const handleBack = () => {
+    setSubmitError('');
+    setStep(prev => Math.max(prev - 1, 1));
+  };
+
+  const toggleSkill = (type, skillObj) => {
+    setFormData(prev => {
+      const list = prev[type];
+      // Check if exists
+      if (list.some(s => s.id === skillObj.id)) {
+          return { ...prev, [type]: list.filter(s => s.id !== skillObj.id) };
+      }
+      if (list.length >= 5) return prev; 
+      return { ...prev, [type]: [...list, skillObj] };
+    });
+  };
+
+  // Dynamic Skill Creation
+  const handleAddCustomSkill = (type) => {
+    if (!searchQuery.trim()) return;
+    const cleanSearch = searchQuery.trim();
+    
+    // Check if it miraculously exists case-insensitively but wasn't clicked
+    const existing = availableSkills.find(s => s.name.toLowerCase() === cleanSearch.toLowerCase());
+    
+    if (existing) {
+       toggleSkill(type, { id: existing.skill_id, name: existing.name, isCustom: false });
+    } else {
+       const newId = generateUUID();
+       const newSkill = { skill_id: newId, name: cleanSearch };
+       // Add visually to available skills
+       setAvailableSkills(prev => [...prev, newSkill]);
+       // Toggle it ON and mark as Custom for the backend
+       toggleSkill(type, { id: newId, name: cleanSearch, isCustom: true });
+    }
+    setSearchQuery('');
+  };
+
+  const handleSubmit = async () => {
+    setLoading(true);
+    setSubmitError('');
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch(`${BACKEND_URL}/api/onboarding`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${idToken}`
+        },
+        body: JSON.stringify(formData)
+      });
+      const data = await res.json();
+      
+      if (res.ok && data.success) {
+        onComplete();
+      } else {
+        setSubmitError(data.message || "Failed to save profile. Username might be taken.");
+      }
+    } catch (err) {
+      console.error(err);
+      setSubmitError("Network error. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const steps = [
+    { num: 1, title: 'Profile Details', desc: 'Basic information', icon: User },
+    { num: 2, title: 'Your Expertise', desc: 'What you can teach', icon: Briefcase },
+    { num: 3, title: 'Learning Goals', desc: 'What you want to learn', icon: GraduationCap }
+  ];
+
+  const filteredSkills = availableSkills?.filter(s => s?.name?.toLowerCase().includes(searchQuery.toLowerCase())) || [];
+  const exactMatchExists = availableSkills?.some(s => s?.name?.toLowerCase() === searchQuery.trim().toLowerCase());
+
+  return (
+    <div className="flex flex-col md:flex-row h-[100dvh] w-full bg-slate-50 dark:bg-[#05060b] text-slate-900 dark:text-white font-sans transition-colors duration-300 overflow-hidden">
+      
+      {/* Top Bar for Mobile - Horizontal Stepper */}
+      <div className="md:hidden w-full bg-white dark:bg-[#0b0d16] border-b border-slate-200 dark:border-white/5 px-6 py-6 z-20 shadow-sm flex flex-col items-center shrink-0">
+        <div className="w-full flex justify-between items-center mb-6">
+          <button onClick={onLogout} className="text-slate-400 hover:text-slate-800 dark:hover:text-white transition-colors">
+             <ArrowLeft className="w-5 h-5" />
+          </button>
+          <img src={isDark ? logoDark : logoLight} alt="Gyaan2Gain" className="h-8 w-auto object-contain" />
+          <ThemeToggle />
+        </div>
+        
+        {/* Mobile Stepper */}
+        <div className="w-full max-w-sm relative flex justify-between items-start mt-2">
+          {/* Horizontal Line Connector */}
+          <div className="absolute top-[1.125rem] left-[10%] right-[10%] h-[2px] bg-slate-100 dark:bg-white/5 z-0" />
+          <div className="absolute top-[1.125rem] left-[10%] h-[2px] bg-indigo-600 dark:bg-indigo-500 z-0 transition-all duration-500" style={{ width: `${((step - 1) / 2) * 80}%` }} />
+
+          {steps.map(s => {
+            const isCompleted = step > s.num;
+            const isActive = step === s.num;
+            const Icon = s.icon;
+            return (
+              <div key={s.num} className="relative z-10 flex flex-col items-center gap-2">
+                <div className={`w-9 h-9 rounded-full flex items-center justify-center transition-all duration-500 border-2 ${
+                  isCompleted ? 'bg-indigo-600 border-indigo-600 text-white' : 
+                  isActive ? 'bg-white dark:bg-[#0b0d16] border-indigo-600 text-indigo-600 dark:text-indigo-400 shadow-[0_0_0_4px_rgba(79,70,229,0.1)] scale-110' : 
+                  'bg-white dark:bg-[#0b0d16] border-slate-200 dark:border-white/10 text-slate-400 dark:text-gray-500'
+                }`}>
+                  {isCompleted ? <Check className="w-4 h-4" strokeWidth={3} /> : <Icon className="w-4 h-4" />}
+                </div>
+                <span className={`text-[10px] font-bold uppercase tracking-wider ${isActive ? 'text-indigo-600 dark:text-indigo-400' : isCompleted ? 'text-slate-700 dark:text-gray-300' : 'text-slate-400 dark:text-gray-600'}`}>
+                  Step {s.num}
+                </span>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* Left Sidebar for Desktop - Vertical Stepper (STATIC/FIXED) */}
+      <div className="hidden md:flex flex-col w-[320px] lg:w-[400px] bg-white dark:bg-[#0b0d16] border-r border-slate-200 dark:border-white/5 p-8 relative z-20 shadow-[4px_0_24px_rgba(0,0,0,0.02)] dark:shadow-none h-full overflow-hidden shrink-0">
+         
+         <div className="flex items-center justify-between mb-12">
+            <button onClick={onLogout} className="flex items-center justify-center w-10 h-10 rounded-full bg-slate-50 hover:bg-slate-100 text-slate-500 hover:text-slate-900 dark:bg-white/5 dark:hover:bg-white/10 dark:text-gray-400 dark:hover:text-white transition-all">
+              <ChevronLeft className="w-5 h-5 pr-0.5" />
+            </button>
+            <ThemeToggle />
+         </div>
+
+         {/* Big Centered Logo & Stepper Container */}
+         <div className="flex flex-col flex-1 items-center justify-center w-full -mt-20">
+             <img src={isDark ? logoDark : logoLight} alt="Gyaan2Gain" className="h-24 lg:h-28 w-auto object-contain drop-shadow-sm mb-20" />
+
+             {/* Vertical Stepper */}
+             <div className="flex flex-col gap-12 relative px-4 w-full max-w-[240px]">
+                {/* Vertical Line Connector */}
+                <div className="absolute left-[2.125rem] top-10 bottom-10 w-[2px] bg-slate-100 dark:bg-white/5 z-0" />
+                <div className="absolute left-[2.125rem] top-10 w-[2px] bg-indigo-600 dark:bg-indigo-500 z-0 transition-all duration-500" style={{ height: `${((step - 1) / 2) * 100}%` }} />
+
+                {steps.map(s => {
+                  const isCompleted = step > s.num;
+                  const isActive = step === s.num;
+                  const Icon = s.icon;
+                  
+                  return (
+                    <div key={s.num} className="relative z-10 flex items-start gap-6 group cursor-default">
+                      <div className={`w-12 h-12 rounded-full flex items-center justify-center transition-all duration-500 border-2 shrink-0 ${
+                        isCompleted ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg shadow-indigo-600/20' : 
+                        isActive ? 'bg-white dark:bg-[#0b0d16] border-indigo-600 text-indigo-600 dark:text-indigo-400 shadow-[0_0_0_6px_rgba(79,70,229,0.1)] dark:shadow-[0_0_0_6px_rgba(79,70,229,0.2)] scale-[1.15]' : 
+                        'bg-white dark:bg-[#0b0d16] border-slate-200 dark:border-white/10 text-slate-300 dark:text-gray-600'
+                      }`}>
+                        {isCompleted ? <Check className="w-5 h-5" strokeWidth={3} /> : <Icon className="w-5 h-5" />}
+                      </div>
+                      
+                      <div className={`pt-1.5 transition-opacity duration-300 ${!isActive && !isCompleted ? 'opacity-50' : 'opacity-100'}`}>
+                        <p className={`text-[10px] font-extrabold uppercase tracking-widest mb-1 ${isActive ? 'text-indigo-600 dark:text-indigo-400' : isCompleted ? 'text-slate-500 dark:text-gray-400' : 'text-slate-400 dark:text-gray-600'}`}>
+                          Step {s.num}
+                        </p>
+                        <h4 className={`text-base font-bold ${isActive || isCompleted ? 'text-slate-900 dark:text-white' : 'text-slate-400 dark:text-gray-600'}`}>
+                          {s.title}
+                        </h4>
+                        <p className="text-xs text-slate-500 dark:text-gray-400 mt-1 font-medium">{s.desc}</p>
+                      </div>
+                    </div>
+                  )
+                })}
+             </div>
+         </div>
+      </div>
+
+      {/* Right Content Panel - Independently Scrolling Form Area */}
+      <div className="flex-1 flex flex-col h-full overflow-y-auto relative bg-slate-50 dark:bg-[#05060b] scroll-smooth">
+        
+        <div className="w-full max-w-3xl mx-auto px-6 py-12 md:py-16 lg:px-24 flex-1 flex flex-col justify-start relative z-10 min-h-full">
+          
+          <AnimatePresence>
+            {submitError && (
+              <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="mb-8 w-full bg-red-50 text-red-600 px-6 py-4 rounded-full text-sm flex items-center gap-3 border border-red-100 dark:bg-red-500/10 dark:border-red-500/20 font-medium shadow-sm">
+                <X className="w-5 h-5 shrink-0" /> {submitError}
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <AnimatePresence mode="wait">
+            
+            {/* Step 1: Basic Details */}
+            {step === 1 && (
+              <motion.div key="step1" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }} className="space-y-10 w-full">
+                <div>
+                  <h2 className="text-3xl md:text-[2.5rem] font-extrabold text-slate-900 dark:text-white tracking-tight mb-3">Welcome aboard.</h2>
+                  <p className="text-slate-500 dark:text-gray-400 text-lg">Let's set up your profile so others can connect with you.</p>
+                </div>
+                
+                <div className="space-y-6 w-full">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 dark:text-gray-400 mb-2 uppercase tracking-wider ml-4">Full Name <span className="text-red-500">*</span></label>
+                    <input type="text" value={formData.fullName} onChange={e => setFormData({...formData, fullName: e.target.value})} placeholder="e.g. John Doe" className="w-full px-6 py-4 bg-white text-slate-900 placeholder-slate-400 border border-transparent rounded-full focus:bg-white focus:ring-2 focus:ring-indigo-500/30 dark:bg-white/[0.04] dark:text-white dark:border-white/5 dark:placeholder-gray-600 dark:focus:bg-white/[0.06] outline-none transition-all font-medium shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)] dark:shadow-none" />
+                  </div>
+                  
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 dark:text-gray-400 mb-2 uppercase tracking-wider ml-4">Unique Username <span className="text-red-500">*</span></label>
+                    <input type="text" value={formData.username} onChange={e => setFormData({...formData, username: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '')})} placeholder="e.g. johndoe99" className="w-full px-6 py-4 bg-white text-slate-900 placeholder-slate-400 border border-transparent rounded-full focus:bg-white focus:ring-2 focus:ring-indigo-500/30 dark:bg-white/[0.04] dark:text-white dark:border-white/5 dark:placeholder-gray-600 dark:focus:bg-white/[0.06] outline-none transition-all font-medium shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)] dark:shadow-none" />
+                    <p className="text-[11px] font-medium text-slate-400 dark:text-gray-500 mt-2 ml-4">Letters, numbers, and underscores only.</p>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="md:col-span-2">
+                      <label className="block text-xs font-bold text-slate-500 dark:text-gray-400 mb-2 uppercase tracking-wider ml-4">City (Optional)</label>
+                      <input type="text" value={formData.city} onChange={e => setFormData({...formData, city: e.target.value})} placeholder="e.g. Mumbai, India" className="w-full px-6 py-4 bg-white text-slate-900 placeholder-slate-400 border border-transparent rounded-full focus:bg-white focus:ring-2 focus:ring-indigo-500/30 dark:bg-white/[0.04] dark:text-white dark:border-white/5 dark:placeholder-gray-600 dark:focus:bg-white/[0.06] outline-none transition-all font-medium shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)] dark:shadow-none" />
+                    </div>
+
+                    <div className="md:col-span-2">
+                      <label className="block text-xs font-bold text-slate-500 dark:text-gray-400 mb-2 uppercase tracking-wider ml-4">Short Biography (Optional)</label>
+                      <textarea value={formData.bio} onChange={e => setFormData({...formData, bio: e.target.value})} placeholder="Tell us a bit about your professional background..." rows={4} className="w-full px-6 py-5 bg-white text-slate-900 placeholder-slate-400 border border-transparent rounded-[2rem] focus:bg-white focus:ring-2 focus:ring-indigo-500/30 dark:bg-white/[0.04] dark:text-white dark:border-white/5 dark:placeholder-gray-600 dark:focus:bg-white/[0.06] outline-none transition-all resize-none font-medium custom-scrollbar shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)] dark:shadow-none"></textarea>
+                    </div>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+
+            {/* Step 2: What I Teach */}
+            {step === 2 && (
+              <motion.div key="step2" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }} className="space-y-8 w-full">
+                <div>
+                  <h2 className="text-3xl md:text-[2.5rem] font-extrabold text-slate-900 dark:text-white tracking-tight mb-3">Your Expertise.</h2>
+                  <p className="text-slate-500 dark:text-gray-400 text-lg">Search and select up to 5 skills you are proficient in mentoring.</p>
+                </div>
+
+                <div className="space-y-6">
+                  <div className="relative">
+                    <Search className="absolute left-6 top-1/2 -translate-y-1/2 w-5 h-5 text-indigo-400" />
+                    <input type="text" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search for skills (e.g. React, UI Design)..." className="w-full pl-14 pr-6 py-4 bg-white text-slate-900 placeholder-slate-400 border border-transparent rounded-full focus:bg-white focus:ring-2 focus:ring-indigo-500/30 dark:bg-white/[0.04] dark:text-white dark:border-white/5 dark:placeholder-gray-500 dark:focus:bg-white/[0.06] outline-none transition-all font-semibold shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)] dark:shadow-none" />
+                  </div>
+
+                  <div className="flex flex-wrap gap-3 max-h-[400px] overflow-y-auto pr-2 custom-scrollbar items-center">
+                    {filteredSkills.map(skill => {
+                      const isSelected = formData.teachSkills.some(s => s.id === skill.skill_id);
+                      return (
+                        <button key={skill.skill_id} onClick={() => toggleSkill('teachSkills', { id: skill.skill_id, name: skill.name, isCustom: false })} className={`px-6 py-3.5 rounded-full text-sm font-bold border transition-all duration-300 flex items-center gap-3 ${isSelected ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg shadow-indigo-500/25 scale-[1.02]' : 'bg-white border-transparent text-slate-600 hover:border-indigo-200 dark:bg-white/[0.04] dark:border-transparent dark:text-gray-300 dark:hover:border-white/20 shadow-sm dark:shadow-none'}`}>
+                          {skill.name} 
+                          <span className={`w-4 h-4 rounded-full flex items-center justify-center transition-colors ${isSelected ? 'bg-white/20' : 'bg-slate-100 dark:bg-white/5'}`}>
+                            {isSelected && <Check className="w-3 h-3 text-white" strokeWidth={3.5}/>}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    
+                    {/* Add Custom Skill Button */}
+                    {searchQuery.trim() && !exactMatchExists && (
+                       <button onClick={() => handleAddCustomSkill('teachSkills')} className="px-6 py-3.5 rounded-full text-sm font-bold border-2 border-dashed border-indigo-300 text-indigo-600 bg-indigo-50/50 hover:bg-indigo-50 hover:border-indigo-400 dark:border-indigo-500/30 dark:text-indigo-400 dark:bg-indigo-500/5 dark:hover:bg-indigo-500/10 transition-all duration-300 flex items-center gap-2 scale-100 hover:scale-[1.02]">
+                          <Plus className="w-4 h-4" /> Add "{searchQuery}"
+                       </button>
+                    )}
+
+                    {filteredSkills.length === 0 && !searchQuery.trim() && (
+                      <div className="w-full py-16 flex flex-col items-center justify-center text-slate-400 dark:text-gray-600">
+                        <Search className="w-10 h-10 mb-4 opacity-20" />
+                        <p className="text-sm font-semibold">Start typing to search or add skills.</p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </motion.div>
+            )}
+
+            {/* Step 3: What I Learn */}
+            {step === 3 && (
+              <motion.div key="step3" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }} className="space-y-8 w-full">
+                <div>
+                  <h2 className="text-3xl md:text-[2.5rem] font-extrabold text-slate-900 dark:text-white tracking-tight mb-3">Learning Goals.</h2>
+                  <p className="text-slate-500 dark:text-gray-400 text-lg">Search and select up to 5 skills you want to learn from others.</p>
+                </div>
+
+                <div className="space-y-6">
+                  <div className="relative">
+                    <Search className="absolute left-6 top-1/2 -translate-y-1/2 w-5 h-5 text-indigo-400" />
+                    <input type="text" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search for skills..." className="w-full pl-14 pr-6 py-4 bg-white text-slate-900 placeholder-slate-400 border border-transparent rounded-full focus:bg-white focus:ring-2 focus:ring-indigo-500/30 dark:bg-white/[0.04] dark:text-white dark:border-white/5 dark:placeholder-gray-500 dark:focus:bg-white/[0.06] outline-none transition-all font-semibold shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)] dark:shadow-none" />
+                  </div>
+
+                  <div className="flex flex-wrap gap-3 max-h-[400px] overflow-y-auto pr-2 custom-scrollbar items-center">
+                    {filteredSkills.map(skill => {
+                      const isSelected = formData.learnSkills.some(s => s.id === skill.skill_id);
+                      return (
+                        <button key={skill.skill_id} onClick={() => toggleSkill('learnSkills', { id: skill.skill_id, name: skill.name, isCustom: false })} className={`px-6 py-3.5 rounded-full text-sm font-bold border transition-all duration-300 flex items-center gap-3 ${isSelected ? 'bg-sky-500 border-sky-500 text-white shadow-lg shadow-sky-500/25 scale-[1.02]' : 'bg-white border-transparent text-slate-600 hover:border-sky-200 dark:bg-white/[0.04] dark:border-transparent dark:text-gray-300 dark:hover:border-white/20 shadow-sm dark:shadow-none'}`}>
+                          {skill.name} 
+                          <span className={`w-4 h-4 rounded-full flex items-center justify-center transition-colors ${isSelected ? 'bg-white/20' : 'bg-slate-100 dark:bg-white/5'}`}>
+                            {isSelected && <Check className="w-3 h-3 text-white" strokeWidth={3.5}/>}
+                          </span>
+                        </button>
+                      );
+                    })}
+
+                    {/* Add Custom Skill Button */}
+                    {searchQuery.trim() && !exactMatchExists && (
+                       <button onClick={() => handleAddCustomSkill('learnSkills')} className="px-6 py-3.5 rounded-full text-sm font-bold border-2 border-dashed border-sky-300 text-sky-600 bg-sky-50/50 hover:bg-sky-50 hover:border-sky-400 dark:border-sky-500/30 dark:text-sky-400 dark:bg-sky-500/5 dark:hover:bg-sky-500/10 transition-all duration-300 flex items-center gap-2 scale-100 hover:scale-[1.02]">
+                          <Plus className="w-4 h-4" /> Add "{searchQuery}"
+                       </button>
+                    )}
+
+                    {filteredSkills.length === 0 && !searchQuery.trim() && (
+                      <div className="w-full py-16 flex flex-col items-center justify-center text-slate-400 dark:text-gray-600">
+                        <Search className="w-10 h-10 mb-4 opacity-20" />
+                        <p className="text-sm font-semibold">Start typing to search or add skills.</p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </motion.div>
+            )}
+
+          </AnimatePresence>
+
+          {/* Action Buttons (Inline Bottom) */}
+          <div className="flex justify-between items-center mt-12 w-full pt-6 relative z-10">
+            
+            {step > 1 ? (
+              <button onClick={handleBack} className="px-8 py-4 text-sm font-bold text-slate-600 hover:text-slate-900 bg-white border border-transparent hover:border-slate-200 rounded-full dark:bg-transparent dark:border-white/5 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white transition-all flex items-center gap-2 shadow-sm dark:shadow-none">
+                <ArrowLeft className="w-4 h-4" /> Previous
+              </button>
+            ) : <div></div>}
+            
+            {step < 3 ? (
+              <button onClick={() => { handleNext(); setSearchQuery(''); }} className="px-10 py-4 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-full shadow-xl shadow-indigo-600/25 transition-all flex items-center gap-2 ml-auto group">
+                Next Step <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+              </button>
+            ) : (
+              <button onClick={handleSubmit} disabled={loading} className="px-10 py-4 bg-slate-900 hover:bg-black text-white dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 text-sm font-bold rounded-full shadow-xl shadow-slate-900/20 dark:shadow-white/20 transition-all flex items-center gap-2 ml-auto disabled:opacity-70 group">
+                {loading ? <Loader size={18} color={isDark ? "#0f111a" : "#fff"} /> : "Complete Profile"} <Check className="w-4 h-4 group-hover:scale-110 transition-transform" />
+              </button>
+            )}
+          </div>
+
+        </div>
+      </div>
+    </div>
+  );
+};
+
+
+const PANEL = 'rounded-[2rem] border border-indigo-900/10 bg-white/70 backdrop-blur-xl shadow-2xl shadow-indigo-300/50 dark:border-white/10 dark:bg-white/[0.035] dark:shadow-indigo-950/30';
+const TILE = 'rounded-2xl! p-5! cursor-pointer group';
 const BOOKING_COLUMNS = ['Requested', 'Accepted', 'Trial · 48h', 'Completed'];
 const SAMPLE_BOOKINGS = [
   { id: 1, col: 0, skill: 'Maths tutoring', who: 'Aarav S.', price: '₹300/hr' },
@@ -285,9 +648,6 @@ const SAMPLE_BOOKINGS = [
   { id: 4, col: 2, skill: 'React help', who: 'Ishaan P.', price: '₹400/hr' },
   { id: 5, col: 3, skill: 'Sketching', who: 'Nisha T.', price: '₹200/hr' },
 ];
-
-const PANEL = 'rounded-[2rem] border border-indigo-900/10 bg-white/70 backdrop-blur-xl shadow-2xl shadow-indigo-300/50 dark:border-white/10 dark:bg-white/[0.035] dark:shadow-indigo-950/30';
-const TILE = 'rounded-2xl! p-5! cursor-pointer group';
 
 const MainApp = ({ user, onLogout }) => {
   const { isDark } = useTheme();
@@ -478,9 +838,27 @@ const MainApp = ({ user, onLogout }) => {
 };
 
 export default function App() {
-  const [route, setRoute] = useState('landing');
+  const [route, setRoute] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const path = window.location.pathname;
+      if (path.includes('login')) return 'login';
+    }
+    return 'landing';
+  });
   const [user, setUser] = useState(null);
   const [isInitializing, setIsInitializing] = useState(true);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      if (window.location.pathname.includes('login')) {
+        setRoute('login');
+      } else if (window.location.pathname === '/' && route !== 'home') {
+        setRoute('landing');
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [route]);
 
   useEffect(() => {
     if (!auth) {
@@ -488,23 +866,52 @@ export default function App() {
       return;
     }
 
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
       if (currentUser) {
         setUser(currentUser);
-        setRoute('home');
+        try {
+          const idToken = await currentUser.getIdToken();
+          const res = await fetch(`${BACKEND_URL}/api/me`, { headers: { 'Authorization': `Bearer ${idToken}` } });
+          const data = await res.json();
+          
+          if (window.location.pathname.includes('login')) {
+             window.history.pushState({}, '', '/');
+          }
+
+          if (data?.user?.hasProfile) {
+            setRoute('home');
+          } else {
+            setRoute('onboarding');
+          }
+        } catch (e) {
+          console.error(e);
+          setRoute('onboarding'); 
+        }
       } else {
         setUser(null);
-        if (route === 'home' && !user?.isGuest) setRoute('landing');
+        setRoute((currentRoute) => {
+          if (currentRoute === 'home' || currentRoute === 'onboarding') return 'landing';
+          return currentRoute;
+        });
       }
       setIsInitializing(false);
     });
 
     return () => unsubscribe();
-  }, [route]);
+  }, []); 
 
   const handleGuestLogin = () => {
     setUser({ isGuest: true, name: 'Guest' });
     setRoute('home');
+    if (window.location.pathname.includes('login')) {
+        window.history.pushState({}, '', '/');
+    }
+  };
+
+  const navigateToLogin = (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    setRoute('login');
+    window.history.pushState({}, '', '/login');
   };
 
   const handleLogout = async () => {
@@ -518,21 +925,38 @@ export default function App() {
 
   if (isInitializing) {
     return (
-      <div className="w-full min-h-screen flex items-center justify-center bg-[#eaecff] dark:bg-[#09090b]">
+      <div className="w-full min-h-screen flex items-center justify-center bg-white dark:bg-[#05060b]">
         <Loader size={44} />
       </div>
     );
   }
 
   return (
-    <div className="w-full min-h-screen bg-[#eaecff] dark:bg-[#09090b]">
-      {route === 'landing' && <LandingPage onGetStarted={() => setRoute('login')} />}
+    <div className="w-full min-h-screen bg-white dark:bg-[#05060b]">
+      {route === 'landing' && (
+        <LandingPage 
+          onGetStarted={navigateToLogin} 
+          onSignIn={navigateToLogin}
+          onLogin={navigateToLogin}
+          onSignUp={navigateToLogin}
+        />
+      )}
       
       {route === 'login' && (
         <LoginPage 
-          onLoginSuccess={(u) => { setUser(u); setRoute('home'); }} 
           onGuestLogin={handleGuestLogin} 
-          onBack={() => setRoute('landing')}
+          onBack={() => {
+            setRoute('landing');
+            window.history.pushState({}, '', '/');
+          }}
+        />
+      )}
+
+      {route === 'onboarding' && (
+        <OnboardingFlow 
+          user={user} 
+          onComplete={() => setRoute('home')} 
+          onLogout={handleLogout}
         />
       )}
       
