@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Home, Search, Calendar, User, ArrowRight, BookOpen, 
-  LogOut, Phone, MessageSquare, X
+  LogOut, Mail, Lock, X
 } from 'lucide-react';
 import { initializeApp } from 'firebase/app';
 import { 
-  getAuth, RecaptchaVerifier, signInWithPhoneNumber, 
-  onAuthStateChanged, signOut 
+  getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword,
+  GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut 
 } from 'firebase/auth';
 import { motion, AnimatePresence } from 'motion/react';
 import { animate, stagger } from 'animejs';
@@ -45,78 +45,62 @@ try {
 const BACKEND_URL = "https://your-backend-url.onrender.com";
 
 const LoginPage = ({ onLoginSuccess, onGuestLogin, onBack }) => {
-  const [phoneNumber, setPhoneNumber] = useState('');
-  const [otp, setOtp] = useState('');
-  const [step, setStep] = useState('PHONE'); 
+  const [isSignUp, setIsSignUp] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const confirmationResultRef = useRef(null);
   const cardRef = useRef(null);
 
-  // Initialize invisible reCAPTCHA for Firebase Auth
-  useEffect(() => {
-    if (auth && !window.recaptchaVerifier) {
-      window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container', {
-        'size': 'invisible',
-        'callback': () => { /* reCAPTCHA solved */ }
+  const syncWithBackend = async (user) => {
+    try {
+      const idToken = await user.getIdToken();
+      await fetch(`${BACKEND_URL}/api/me`, {
+        method: 'GET',
+        headers: { 'Authorization': `Bearer ${idToken}` }
       });
+    } catch (backendErr) {
+      console.warn("Backend not reachable. Proceeding with Firebase auth only.");
     }
-  }, []);
+  };
 
-  const handleSendOtp = async (e) => {
+  const handleEmailAuth = async (e) => {
     e.preventDefault();
-    if (!phoneNumber || phoneNumber.length < 10) {
-      setError("Enter a valid phone number.");
+    if (!email || !password || password.length < 6) {
+      setError("Please enter a valid email and a password (min 6 chars).");
       return;
     }
     setError('');
     setLoading(true);
 
     try {
-      const formattedPhone = phoneNumber.startsWith('+') ? phoneNumber : `+91${phoneNumber}`;
-      const appVerifier = window.recaptchaVerifier;
-      
-      const confirmationResult = await signInWithPhoneNumber(auth, formattedPhone, appVerifier);
-      confirmationResultRef.current = confirmationResult;
-      setStep('OTP');
+      let result;
+      if (isSignUp) {
+        result = await createUserWithEmailAndPassword(auth, email, password);
+      } else {
+        result = await signInWithEmailAndPassword(auth, email, password);
+      }
+      await syncWithBackend(result.user);
+      onLoginSuccess(result.user);
     } catch (err) {
       console.error(err);
-      setError("Failed to send OTP. Ensure your domain is authorized in Firebase.");
-      // Reset reCAPTCHA on error
-      if(window.recaptchaVerifier) window.recaptchaVerifier.render().then(widgetId => grecaptcha.reset(widgetId));
+      setError(err.message.replace("Firebase: ", ""));
     } finally {
       setLoading(false);
     }
   };
 
-  const handleVerifyOtp = async (e) => {
-    e.preventDefault();
-    if (!otp || otp.length < 6) {
-      setError("Enter the 6-digit code.");
-      return;
-    }
+  const handleGoogleAuth = async () => {
     setError('');
     setLoading(true);
-
     try {
-      const result = await confirmationResultRef.current.confirm(otp);
-      const user = result.user;
-      const idToken = await user.getIdToken();
-      
-      // Connect to backend (if running)
-      try {
-        await fetch(`${BACKEND_URL}/api/me`, {
-          method: 'GET',
-          headers: { 'Authorization': `Bearer ${idToken}` }
-        });
-      } catch (backendErr) {
-        console.warn("Backend not reachable. Proceeding with Firebase auth only.");
-      }
-
-      onLoginSuccess(user);
+      const provider = new GoogleAuthProvider();
+      const result = await signInWithPopup(auth, provider);
+      await syncWithBackend(result.user);
+      onLoginSuccess(result.user);
     } catch (err) {
       console.error(err);
-      setError("Invalid OTP code.");
+      setError(err.message.replace("Firebase: ", ""));
     } finally {
       setLoading(false);
     }
@@ -124,7 +108,6 @@ const LoginPage = ({ onLoginSuccess, onGuestLogin, onBack }) => {
 
   return (
     <Page backdrop="ribbon" className="flex flex-col items-center justify-center p-6">
-      <div id="recaptcha-container"></div>
       <ThemeToggle className="absolute top-5 right-5 md:top-8 md:right-10 z-20" />
 
       <div className="w-full max-w-md relative z-10 mt-24">
@@ -135,16 +118,16 @@ const LoginPage = ({ onLoginSuccess, onGuestLogin, onBack }) => {
         <motion.div ref={cardRef} initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: [0.2, 0.7, 0.2, 1] }}
           className="bg-white/85 backdrop-blur-xl rounded-3xl shadow-2xl shadow-indigo-300/60 p-8 md:p-10 border border-indigo-900/10 dark:bg-[#0b0d16]/80 dark:shadow-indigo-950/40 dark:border-white/10">
           <div className="w-16 h-16 bg-indigo-500/10 border border-indigo-500/25 rounded-2xl flex items-center justify-center mb-6 text-indigo-600 dark:bg-indigo-500/15 dark:border-indigo-300/20 dark:text-indigo-300">
-            <Phone className="w-8 h-8" />
+            <Mail className="w-8 h-8" />
           </div>
 
           <h2 className="text-3xl font-extrabold text-slate-900 mb-2 dark:text-white">
-            {step === 'PHONE' ? "Sign In" : "Verify OTP"}
+            {isSignUp ? "Create Account" : "Welcome Back"}
           </h2>
           <p className="text-slate-600 mb-8 dark:text-gray-400">
-            {step === 'PHONE' 
-              ? "Use your phone number to securely log in or create an account." 
-              : `Code sent to ${phoneNumber}`}
+            {isSignUp 
+              ? "Sign up with your email to get started." 
+              : "Sign in to access your dashboard."}
           </p>
 
           {error && (
@@ -153,54 +136,65 @@ const LoginPage = ({ onLoginSuccess, onGuestLogin, onBack }) => {
             </div>
           )}
 
-          {step === 'PHONE' ? (
-            <form onSubmit={handleSendOtp} className="space-y-6">
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-2 dark:text-gray-300">Phone Number</label>
-                <div className="relative">
-                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 font-medium dark:text-gray-500">+91</span>
-                  <input
-                    type="tel"
-                    value={phoneNumber}
-                    onChange={(e) => setPhoneNumber(e.target.value.replace(/\D/g, ''))}
-                    placeholder="99999 99999"
-                    className="w-full pl-14 pr-4 py-3.5 bg-white text-slate-900 placeholder-slate-400 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-400 dark:bg-white/5 dark:text-white dark:placeholder-gray-500 dark:border-white/10 dark:focus:bg-white/10 outline-none transition-all text-lg font-medium"
-                  />
-                </div>
+          <form onSubmit={handleEmailAuth} className="space-y-5">
+            <div>
+              <label className="block text-sm font-semibold text-slate-700 mb-2 dark:text-gray-300">Email Address</label>
+              <div className="relative">
+                <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-gray-500" />
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full pl-12 pr-4 py-3 bg-white text-slate-900 placeholder-slate-400 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-400 dark:bg-white/5 dark:text-white dark:placeholder-gray-500 dark:border-white/10 dark:focus:bg-white/10 outline-none transition-all font-medium"
+                />
               </div>
-              <ShinyButton type="submit" disabled={loading} fullWidth className="text-base font-bold" faceClassName="py-3.5">
-                {loading ? <Loader size={24} color="#ffffff" /> : "Continue"}
-              </ShinyButton>
-            </form>
-          ) : (
-            <form onSubmit={handleVerifyOtp} className="space-y-6">
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-2 dark:text-gray-300">6-Digit Code</label>
-                <div className="relative">
-                  <MessageSquare className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-gray-500" />
-                  <input
-                    type="text"
-                    value={otp}
-                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
-                    placeholder="000000"
-                    maxLength={6}
-                    className="w-full pl-12 pr-4 py-3.5 bg-white text-slate-900 placeholder-slate-400 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-400 dark:bg-white/5 dark:text-white dark:placeholder-gray-500 dark:border-white/10 dark:focus:bg-white/10 outline-none transition-all text-xl font-bold tracking-[0.5em] text-center"
-                  />
-                </div>
+            </div>
+            <div>
+              <label className="block text-sm font-semibold text-slate-700 mb-2 dark:text-gray-300">Password</label>
+              <div className="relative">
+                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 dark:text-gray-500" />
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full pl-12 pr-4 py-3 bg-white text-slate-900 placeholder-slate-400 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-400 dark:bg-white/5 dark:text-white dark:placeholder-gray-500 dark:border-white/10 dark:focus:bg-white/10 outline-none transition-all font-medium"
+                />
               </div>
-              <div className="flex gap-3">
-                <button 
-                  type="button" onClick={() => setStep('PHONE')}
-                  className="px-6 py-4 bg-slate-900/5 text-slate-700 font-bold rounded-xl hover:bg-slate-900/10 dark:bg-white/10 dark:text-gray-200 dark:hover:bg-white/15 transition-all"
-                >
-                  Edit
-                </button>
-                <ShinyButton type="submit" disabled={loading} fullWidth className="flex-1 text-base font-bold" faceClassName="py-3.5">
-                  {loading ? <Loader size={24} color="#ffffff" /> : "Verify Code"}
-                </ShinyButton>
-              </div>
-            </form>
-          )}
+            </div>
+            
+            <ShinyButton type="submit" disabled={loading} fullWidth className="text-base font-bold mt-2" faceClassName="py-3.5">
+              {loading ? <Loader size={24} color="#ffffff" /> : (isSignUp ? "Sign Up" : "Sign In")}
+            </ShinyButton>
+          </form>
+
+          <div className="flex items-center gap-4 my-6">
+            <div className="flex-1 h-px bg-slate-200 dark:bg-white/10"></div>
+            <span className="text-sm font-medium text-slate-400 dark:text-gray-500">OR</span>
+            <div className="flex-1 h-px bg-slate-200 dark:bg-white/10"></div>
+          </div>
+
+          <button 
+            type="button" 
+            onClick={handleGoogleAuth}
+            disabled={loading}
+            className="w-full flex items-center justify-center gap-3 px-4 py-3.5 bg-white text-slate-700 font-bold rounded-xl border border-slate-300 hover:bg-slate-50 transition-all dark:bg-[#131620] dark:text-white dark:border-white/10 dark:hover:bg-white/5 shadow-sm"
+          >
+            <svg viewBox="0 0 24 24" className="w-5 h-5">
+              <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+              <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+              <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
+              <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+            </svg>
+            Continue with Google
+          </button>
+
+          <div className="mt-6 text-center">
+            <button onClick={() => setIsSignUp(!isSignUp)} className="text-sm font-medium text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300">
+              {isSignUp ? "Already have an account? Sign in" : "Don't have an account? Sign up"}
+            </button>
+          </div>
 
           <div className="mt-8 pt-6 border-t border-slate-900/10 dark:border-white/10">
             <GlassButton full onClick={onGuestLogin}>Continue as Guest</GlassButton>
@@ -220,7 +214,6 @@ const SAMPLE_BOOKINGS = [
   { id: 5, col: 3, skill: 'Sketching', who: 'Nisha T.', price: '₹200/hr' },
 ];
 
-// Shared panel the waterfall lands on
 const PANEL = 'rounded-[2rem] border border-indigo-900/10 bg-white/70 backdrop-blur-xl shadow-2xl shadow-indigo-300/50 dark:border-white/10 dark:bg-white/[0.035] dark:shadow-indigo-950/30';
 const TILE = 'rounded-2xl! p-5! cursor-pointer group';
 
@@ -242,7 +235,6 @@ const MainApp = ({ user, onLogout }) => {
     { id: 'bookings', icon: Calendar, label: 'Bookings' },
   ];
 
-  // anime.js: tiles rise in one after another whenever the Discover grid changes
   useEffect(() => {
     if (activeTab !== 'search' || !gridRef.current) return;
     const tiles = gridRef.current.querySelectorAll('[data-tile]');
@@ -250,17 +242,18 @@ const MainApp = ({ user, onLogout }) => {
     return () => a.cancel();
   }, [activeTab, category]);
 
-  // anime.js: gentle float on the Home icon
   useEffect(() => {
     if (activeTab !== 'home' || !floatRef.current) return;
     const a = animate(floatRef.current, { translateY: [-7, 7], rotate: [-3, 3], duration: 2600, ease: 'inOutSine', loop: true, alternate: true });
     return () => a.cancel();
   }, [activeTab]);
 
+  const displayName = user?.isGuest 
+    ? 'Guest User' 
+    : (user?.displayName || user?.email || 'Verified User');
+
   return (
     <Page surfaceRef={stageRef} beamPosition={0.64} intensity={1.35} spill={0.25} className="flex flex-col pb-24 md:pb-0">
-
-      {/* Desktop Header Navigation */}
       <header className="bg-white/70 backdrop-blur-xl border-b border-slate-900/10 dark:bg-[#05060b]/55 dark:border-white/10 sticky top-0 z-40">
         <div className="max-w-7xl mx-auto px-4 md:px-8 h-16 md:h-20 flex items-center justify-between">
           <div className="flex items-center gap-2 text-indigo-600 font-extrabold text-xl dark:text-indigo-400">
@@ -268,21 +261,23 @@ const MainApp = ({ user, onLogout }) => {
             <span className="hidden sm:block text-slate-900 dark:text-white">Gyaan<span className="text-sky-500 dark:text-sky-400">2</span>Gain</span>
           </div>
 
-          {/* Desktop Nav Links: SmoothUI animated tabs */}
           <nav className="hidden md:block">
             <AnimatedTabs tabs={navItems.map(n => ({ id: n.id, label: n.label, icon: <n.icon className="w-4 h-4" /> }))} activeTab={activeTab} onChange={setActiveTab} />
           </nav>
 
-          {/* User Profile */}
           <div className="flex items-center gap-3 md:gap-4">
             <ThemeToggle />
             <div className="hidden md:block text-right">
-              <div className="text-sm font-bold text-slate-900 dark:text-white">
-                {user?.isGuest ? 'Guest User' : (user?.phoneNumber || 'Verified User')}
+              <div className="text-sm font-bold text-slate-900 dark:text-white max-w-[150px] truncate">
+                {displayName}
               </div>
             </div>
-            <div className="w-10 h-10 bg-indigo-500/10 rounded-full flex items-center justify-center text-indigo-600 font-bold border border-indigo-500/25 dark:bg-indigo-500/20 dark:text-indigo-200 dark:border-indigo-300/30">
-              <User className="w-5 h-5" />
+            <div className="w-10 h-10 bg-indigo-500/10 rounded-full flex items-center justify-center text-indigo-600 font-bold border border-indigo-500/25 dark:bg-indigo-500/20 dark:text-indigo-200 dark:border-indigo-300/30 overflow-hidden">
+              {user?.photoURL ? (
+                <img src={user.photoURL} alt="Avatar" className="w-full h-full object-cover" />
+              ) : (
+                <User className="w-5 h-5" />
+              )}
             </div>
             <button 
               onClick={onLogout}
@@ -295,11 +290,10 @@ const MainApp = ({ user, onLogout }) => {
         </div>
       </header>
 
-      {/* Main Content Area */}
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-8 pt-16 md:pt-24 pb-12">
         <AnimatePresence mode="wait">
           <motion.div key={activeTab} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.28 }}>
-
+            
             {activeTab === 'home' && (
               <div ref={stageRef} className={`${PANEL} min-h-[52vh] flex flex-col items-center justify-center text-center px-6 py-16 mx-auto max-w-3xl`}>
                 <div ref={floatRef} className="w-24 h-24 bg-white border border-slate-900/10 shadow-lg shadow-indigo-300/60 rounded-[2rem] dark:bg-white/[0.06] dark:border-white/15 dark:shadow-indigo-900/40 flex items-center justify-center mb-8">
@@ -358,7 +352,7 @@ const MainApp = ({ user, onLogout }) => {
               <div>
                 <div className="mb-16">
                   <h2 className="text-3xl font-bold text-slate-900 dark:text-white">Bookings</h2>
-                  <p className="text-slate-700 mt-1 dark:text-gray-300 [text-shadow:0_0_14px_#eef0ff,0_0_4px_#eef0ff] dark:[text-shadow:0_0_14px_#05060b,0_0_4px_#05060b]">Track every session from request to review. Sample bookings shown. Click a card to move it along.</p>
+                  <p className="text-slate-700 mt-1 dark:text-gray-300 [text-shadow:0_0_14px_#eef0ff,0_0_4px_#eef0ff] dark:[text-shadow:0_0_14px_#05060b,0_0_4px_#05060b]">Track every session from request to review.</p>
                 </div>
                 <div ref={stageRef} className={`${PANEL} p-5 md:p-8`}>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -391,7 +385,6 @@ const MainApp = ({ user, onLogout }) => {
         </AnimatePresence>
       </main>
 
-      {/* Floating Bottom Navigation Dock (Mobile Only) */}
       <div className="md:hidden fixed bottom-6 left-1/2 -translate-x-1/2 w-[90%] max-w-sm bg-white/90 backdrop-blur border border-slate-900/10 text-slate-900 rounded-2xl shadow-2xl shadow-indigo-300/60 dark:bg-gray-900/90 dark:border-white/10 dark:text-white flex justify-around p-2 z-50">
         {navItems.map(item => {
             const Icon = item.icon;
@@ -418,7 +411,7 @@ const MainApp = ({ user, onLogout }) => {
 };
 
 export default function App() {
-  const [route, setRoute] = useState('landing'); // Simple state router: 'landing' | 'login' | 'home'
+  const [route, setRoute] = useState('landing');
   const [user, setUser] = useState(null);
   const [isInitializing, setIsInitializing] = useState(true);
 
@@ -464,7 +457,6 @@ export default function App() {
     );
   }
 
-  // Render full-width application based on route
   return (
     <div className="w-full min-h-screen bg-[#eaecff] dark:bg-[#05060b]">
       {route === 'landing' && <LandingPage onGetStarted={() => setRoute('login')} />}
