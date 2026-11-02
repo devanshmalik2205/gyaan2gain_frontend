@@ -876,20 +876,34 @@ export default function App() {
         try {
           const idToken = await currentUser.getIdToken();
           const res = await fetch(`${BACKEND_URL}/api/me`, { headers: { 'Authorization': `Bearer ${idToken}` } });
-          const data = await res.json();
           
           if (window.location.pathname.includes('login')) {
              window.history.pushState({}, '', '/');
           }
 
-          if (data?.user?.hasProfile) {
-            setRoute('home');
+          if (res.ok) {
+            const data = await res.json();
+            if (data?.user?.hasProfile) {
+              setRoute('home');
+            } else {
+              setRoute('onboarding');
+            }
           } else {
-            setRoute('onboarding');
+            // Fallback for backend error: check if they literally just signed up via Firebase creation time
+            const creationTime = new Date(currentUser.metadata?.creationTime || 0).getTime();
+            const lastSignInTime = new Date(currentUser.metadata?.lastSignInTime || 0).getTime();
+            const isNewUser = Math.abs(creationTime - lastSignInTime) < 5000;
+            
+            setRoute(isNewUser ? 'onboarding' : 'home');
           }
         } catch (e) {
-          console.error(e);
-          setRoute('onboarding'); 
+          console.error("Auth state check failed:", e);
+          // Network error fallback: accurately verify if this is an existing Firebase user account
+          const creationTime = new Date(currentUser.metadata?.creationTime || 0).getTime();
+          const lastSignInTime = new Date(currentUser.metadata?.lastSignInTime || 0).getTime();
+          const isNewUser = Math.abs(creationTime - lastSignInTime) < 5000;
+          
+          setRoute(isNewUser ? 'onboarding' : 'home'); 
         }
       } else {
         setUser(null);
