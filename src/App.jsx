@@ -383,7 +383,7 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
       {/* Top Bar for Mobile - Horizontal Stepper */}
       <div className="md:hidden w-full bg-white dark:bg-[#0b0d16] border-b border-slate-200 dark:border-white/5 px-6 py-6 z-20 shadow-sm flex flex-col items-center shrink-0">
         <div className="w-full flex justify-between items-center mb-6">
-          <button onClick={onLogout} className="text-slate-400 hover:text-slate-800 dark:hover:text-white transition-colors">
+          <button onClick={step > 1 ? handleBack : onLogout} className="text-slate-400 hover:text-slate-800 dark:hover:text-white transition-colors relative z-50 cursor-pointer p-2 -ml-2">
              <ArrowLeft className="w-5 h-5" />
           </button>
           <img src={isDark ? logoDark : logoLight} alt="Gyaan2Gain" className="h-8 w-auto object-contain" />
@@ -421,8 +421,8 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
       {/* Left Sidebar for Desktop - Vertical Stepper (STATIC/FIXED) */}
       <div className="hidden md:flex flex-col w-[320px] lg:w-[400px] bg-white dark:bg-[#0b0d16] border-r border-slate-200 dark:border-white/5 p-8 relative z-20 shadow-[4px_0_24px_rgba(0,0,0,0.02)] dark:shadow-none h-full overflow-hidden shrink-0">
          
-         <div className="flex items-center justify-between mb-12">
-            <button onClick={onLogout} className="flex items-center justify-center w-10 h-10 rounded-full bg-slate-50 hover:bg-slate-100 text-slate-500 hover:text-slate-900 dark:bg-white/5 dark:hover:bg-white/10 dark:text-gray-400 dark:hover:text-white transition-all">
+         <div className="flex items-center justify-between mb-12 relative z-50">
+            <button onClick={step > 1 ? handleBack : onLogout} className="flex items-center justify-center w-10 h-10 rounded-full bg-slate-50 hover:bg-slate-100 text-slate-500 hover:text-slate-900 dark:bg-white/5 dark:hover:bg-white/10 dark:text-gray-400 dark:hover:text-white transition-all cursor-pointer">
               <ChevronLeft className="w-5 h-5 pr-0.5" />
             </button>
             <ThemeToggle />
@@ -618,7 +618,11 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
               <button onClick={handleBack} className="px-8 py-4 text-sm font-bold text-slate-600 hover:text-slate-900 bg-white border border-transparent hover:border-slate-200 rounded-full dark:bg-transparent dark:border-white/5 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white transition-all flex items-center gap-2 shadow-sm dark:shadow-none">
                 <ArrowLeft className="w-4 h-4" /> Previous
               </button>
-            ) : <div></div>}
+            ) : (
+              <button onClick={onLogout} className="px-8 py-4 text-sm font-bold text-slate-600 hover:text-slate-900 bg-white border border-transparent hover:border-slate-200 rounded-full dark:bg-transparent dark:border-white/5 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white transition-all flex items-center gap-2 shadow-sm dark:shadow-none">
+                <ArrowLeft className="w-4 h-4" /> Back to Login
+              </button>
+            )}
             
             {step < 3 ? (
               <button onClick={() => { handleNext(); setSearchQuery(''); }} className="px-10 py-4 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-full shadow-xl shadow-indigo-600/25 transition-all flex items-center gap-2 ml-auto group">
