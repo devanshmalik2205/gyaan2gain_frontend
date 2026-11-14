@@ -19,6 +19,7 @@ import StarBorder from './reactbits/StarBorder.jsx';
 import BlurText from './reactbits/BlurText.jsx';
 import ThemeToggle from './ui/ThemeToggle.jsx';
 import { useTheme } from './ui/theme.jsx';
+import MyListings from './listings/MyListings.jsx';
 
 // Asset Imports
 import logoLight from './assets/Gyan2Gain_light.png';
@@ -668,6 +669,7 @@ const MainApp = ({ user, onLogout }) => {
   const navItems = [
     { id: 'home', icon: Home, label: 'Home' },
     { id: 'search', icon: Search, label: 'Discover' },
+    { id: 'listings', icon: Briefcase, label: 'My Listings' },
     { id: 'bookings', icon: Calendar, label: 'Bookings' },
   ];
 
@@ -778,6 +780,8 @@ const MainApp = ({ user, onLogout }) => {
                 </div>
               </div>
             )}
+
+            {activeTab === 'listings' && <MyListings user={user} />}
 
             {activeTab === 'bookings' && (
               <div>
