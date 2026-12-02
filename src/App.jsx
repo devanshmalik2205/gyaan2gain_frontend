@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Home, Search, Calendar, User, ArrowRight, BookOpen, 
-  LogOut, Lock, X, Check, ArrowLeft, Briefcase, GraduationCap, ChevronLeft, Plus
+  LogOut, Lock, X, Check, ArrowLeft, Briefcase, GraduationCap, ChevronLeft, Plus, Sparkles
 } from 'lucide-react';
 import { initializeApp } from 'firebase/app';
 import { 
@@ -19,6 +19,8 @@ import StarBorder from './reactbits/StarBorder.jsx';
 import BlurText from './reactbits/BlurText.jsx';
 import ThemeToggle from './ui/ThemeToggle.jsx';
 import { useTheme } from './ui/theme.jsx';
+import ProfileTab from './components/ProfileTab.jsx';
+import { PROFILE_AVATARS, resolveAvatarSrc } from './utils/profileAvatars.js';
 
 // Asset Imports
 import logoLight from './assets/Gyan2Gain_light.png';
@@ -258,7 +260,7 @@ const LoginPage = ({ onGuestLogin, onBack }) => {
 
 
 // ==========================================
-// ONBOARDING FLOW COMPONENT (Redesigned)
+// ONBOARDING FLOW COMPONENT (With Character SVG Selector)
 // ==========================================
 const OnboardingFlow = ({ user, onComplete, onLogout }) => {
   const [step, setStep] = useState(1);
@@ -268,12 +270,12 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const { isDark } = useTheme();
   
-  // Store objects to properly send custom skills to the backend
   const [formData, setFormData] = useState({
     fullName: user?.displayName || '',
     username: '',
     bio: '',
     city: '',
+    profileImageUrl: PROFILE_AVATARS[0]?.id || 'svg:Afterclap.svg',
     teachSkills: [],
     learnSkills: []
   });
@@ -310,7 +312,6 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
   const toggleSkill = (type, skillObj) => {
     setFormData(prev => {
       const list = prev[type];
-      // Check if exists
       if (list.some(s => s.id === skillObj.id)) {
           return { ...prev, [type]: list.filter(s => s.id !== skillObj.id) };
       }
@@ -319,12 +320,10 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
     });
   };
 
-  // Dynamic Skill Creation
   const handleAddCustomSkill = (type) => {
     if (!searchQuery.trim()) return;
     const cleanSearch = searchQuery.trim();
     
-    // Check if it miraculously exists case-insensitively but wasn't clicked
     const existing = availableSkills.find(s => s.name.toLowerCase() === cleanSearch.toLowerCase());
     
     if (existing) {
@@ -332,9 +331,7 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
     } else {
        const newId = generateUUID();
        const newSkill = { skill_id: newId, name: cleanSearch };
-       // Add visually to available skills
        setAvailableSkills(prev => [...prev, newSkill]);
-       // Toggle it ON and mark as Custom for the backend
        toggleSkill(type, { id: newId, name: cleanSearch, isCustom: true });
     }
     setSearchQuery('');
@@ -356,7 +353,7 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
       const data = await res.json();
       
       if (res.ok && data.success) {
-        onComplete();
+        onComplete(formData.profileImageUrl);
       } else {
         setSubmitError(data.message || "Failed to save profile. Username might be taken.");
       }
@@ -369,7 +366,7 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
   };
 
   const steps = [
-    { num: 1, title: 'Profile Details', desc: 'Basic information', icon: User },
+    { num: 1, title: 'Profile Details', desc: 'Character & identity', icon: User },
     { num: 2, title: 'Your Expertise', desc: 'What you can teach', icon: Briefcase },
     { num: 3, title: 'Learning Goals', desc: 'What you want to learn', icon: GraduationCap }
   ];
@@ -392,7 +389,6 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
         
         {/* Mobile Stepper */}
         <div className="w-full max-w-sm relative flex justify-between items-start mt-2">
-          {/* Horizontal Line Connector */}
           <div className="absolute top-[1.125rem] left-[10%] right-[10%] h-[2px] bg-slate-100 dark:bg-white/5 z-0" />
           <div className="absolute top-[1.125rem] left-[10%] h-[2px] bg-indigo-600 dark:bg-indigo-500 z-0 transition-all duration-500" style={{ width: `${((step - 1) / 2) * 80}%` }} />
 
@@ -418,7 +414,7 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
         </div>
       </div>
 
-      {/* Left Sidebar for Desktop - Vertical Stepper (STATIC/FIXED) */}
+      {/* Left Sidebar for Desktop - Vertical Stepper */}
       <div className="hidden md:flex flex-col w-[320px] lg:w-[400px] bg-white dark:bg-[#0b0d16] border-r border-slate-200 dark:border-white/5 p-8 relative z-20 shadow-[4px_0_24px_rgba(0,0,0,0.02)] dark:shadow-none h-full overflow-hidden shrink-0">
          
          <div className="flex items-center justify-between mb-12 relative z-50">
@@ -428,13 +424,10 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
             <ThemeToggle />
          </div>
 
-         {/* Big Centered Logo & Stepper Container */}
          <div className="flex flex-col flex-1 items-center justify-center w-full -mt-20">
              <img src={isDark ? logoDark : logoLight} alt="Gyaan2Gain" className="h-24 lg:h-28 w-auto object-contain drop-shadow-sm mb-20" />
 
-             {/* Vertical Stepper */}
              <div className="flex flex-col gap-12 relative px-4 w-full max-w-[240px]">
-                {/* Vertical Line Connector */}
                 <div className="absolute left-[2.125rem] top-10 bottom-10 w-[2px] bg-slate-100 dark:bg-white/5 z-0" />
                 <div className="absolute left-[2.125rem] top-10 w-[2px] bg-indigo-600 dark:bg-indigo-500 z-0 transition-all duration-500" style={{ height: `${((step - 1) / 2) * 100}%` }} />
 
@@ -469,7 +462,7 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
          </div>
       </div>
 
-      {/* Right Content Panel - Independently Scrolling Form Area */}
+      {/* Right Content Panel */}
       <div className="flex-1 flex flex-col h-full overflow-y-auto relative bg-slate-50 dark:bg-[#05060b] scroll-smooth">
         
         <div className="w-full max-w-3xl mx-auto px-6 py-12 md:py-16 lg:px-24 flex-1 flex flex-col justify-start relative z-10 min-h-full">
@@ -484,12 +477,41 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
 
           <AnimatePresence mode="wait">
             
-            {/* Step 1: Basic Details */}
+            {/* Step 1: Character Picker & Basic Details */}
             {step === 1 && (
-              <motion.div key="step1" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }} className="space-y-10 w-full">
+              <motion.div key="step1" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }} className="space-y-8 w-full">
                 <div>
                   <h2 className="text-3xl md:text-[2.5rem] font-extrabold text-slate-900 dark:text-white tracking-tight mb-3">Welcome aboard.</h2>
-                  <p className="text-slate-500 dark:text-gray-400 text-lg">Let's set up your profile so others can connect with you.</p>
+                  <p className="text-slate-500 dark:text-gray-400 text-lg">Pick the character that best describes you and set up your identity.</p>
+                </div>
+
+                {/* SVG Character Picker Strip */}
+                <div className="space-y-3">
+                  <label className="flex items-center gap-1.5 text-xs font-bold text-slate-500 dark:text-gray-400 uppercase tracking-wider ml-4">
+                    <Sparkles className="w-3.5 h-3.5 text-indigo-500" /> Choose Your Character ({PROFILE_AVATARS.length} options)
+                  </label>
+                  <div className="grid grid-cols-4 sm:grid-cols-6 gap-3 max-h-56 overflow-y-auto p-3 rounded-3xl bg-white dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10 custom-scrollbar">
+                    {PROFILE_AVATARS.map((av) => {
+                      const isSelected = formData.profileImageUrl === av.id;
+                      return (
+                        <button
+                          key={av.id}
+                          type="button"
+                          onClick={() => setFormData({ ...formData, profileImageUrl: av.id })}
+                          className={`p-2 rounded-2xl border-2 transition-all flex flex-col items-center gap-1 cursor-pointer ${
+                            isSelected
+                              ? 'border-indigo-600 bg-indigo-500/10 shadow-md scale-[1.04]'
+                              : 'border-transparent hover:border-slate-200 dark:hover:border-white/15 bg-slate-50/70 dark:bg-white/[0.02]'
+                          }`}
+                        >
+                          <img src={av.url} alt={av.label} loading="lazy" className="w-12 h-12 object-contain" />
+                          <span className="text-[10px] font-bold text-slate-600 dark:text-gray-300 truncate w-full text-center">
+                            {av.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
                 
                 <div className="space-y-6 w-full">
@@ -546,7 +568,6 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
                       );
                     })}
                     
-                    {/* Add Custom Skill Button */}
                     {searchQuery.trim() && !exactMatchExists && (
                        <button onClick={() => handleAddCustomSkill('teachSkills')} className="px-6 py-3.5 rounded-full text-sm font-bold border-2 border-dashed border-indigo-300 text-indigo-600 bg-indigo-50/50 hover:bg-indigo-50 hover:border-indigo-400 dark:border-indigo-500/30 dark:text-indigo-400 dark:bg-indigo-500/5 dark:hover:bg-indigo-500/10 transition-all duration-300 flex items-center gap-2 scale-100 hover:scale-[1.02]">
                           <Plus className="w-4 h-4" /> Add "{searchQuery}"
@@ -591,7 +612,6 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
                       );
                     })}
 
-                    {/* Add Custom Skill Button */}
                     {searchQuery.trim() && !exactMatchExists && (
                        <button onClick={() => handleAddCustomSkill('learnSkills')} className="px-6 py-3.5 rounded-full text-sm font-bold border-2 border-dashed border-sky-300 text-sky-600 bg-sky-50/50 hover:bg-sky-50 hover:border-sky-400 dark:border-sky-500/30 dark:text-sky-400 dark:bg-sky-500/5 dark:hover:bg-sky-500/10 transition-all duration-300 flex items-center gap-2 scale-100 hover:scale-[1.02]">
                           <Plus className="w-4 h-4" /> Add "{searchQuery}"
@@ -611,7 +631,7 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
 
           </AnimatePresence>
 
-          {/* Action Buttons (Inline Bottom) */}
+          {/* Action Buttons */}
           <div className="flex justify-between items-center mt-12 w-full pt-6 relative z-10">
             
             {step > 1 ? (
@@ -653,7 +673,7 @@ const SAMPLE_BOOKINGS = [
   { id: 5, col: 3, skill: 'Sketching', who: 'Nisha T.', price: '₹200/hr' },
 ];
 
-const MainApp = ({ user, onLogout }) => {
+const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin }) => {
   const { isDark } = useTheme();
   const [activeTab, setActiveTab] = useState('home');
   const [category, setCategory] = useState('All Categories');
@@ -669,6 +689,7 @@ const MainApp = ({ user, onLogout }) => {
     { id: 'home', icon: Home, label: 'Home' },
     { id: 'search', icon: Search, label: 'Discover' },
     { id: 'bookings', icon: Calendar, label: 'Bookings' },
+    { id: 'profile', icon: User, label: 'Profile' },
   ];
 
   useEffect(() => {
@@ -683,6 +704,8 @@ const MainApp = ({ user, onLogout }) => {
     const a = animate(floatRef.current, { translateY: [-7, 7], rotate: [-3, 3], duration: 2600, ease: 'inOutSine', loop: true, alternate: true });
     return () => a.cancel();
   }, [activeTab]);
+
+  const headerAvatarSrc = resolveAvatarSrc(avatarId, user?.photoURL);
 
   return (
     <Page surfaceRef={stageRef} beamPosition={0.64} intensity={1.35} spill={0.25} className="flex flex-col pb-24 md:pb-0">
@@ -703,13 +726,18 @@ const MainApp = ({ user, onLogout }) => {
                 {user?.isGuest ? 'Guest User' : (user?.displayName || user?.email || 'Verified User')}
               </div>
             </div>
-            <div className="w-10 h-10 bg-indigo-500/10 rounded-full flex items-center justify-center text-indigo-600 font-bold border border-indigo-500/25 dark:bg-indigo-500/20 dark:text-indigo-200 dark:border-indigo-300/30 overflow-hidden">
-               {user?.photoURL ? (
-                <img src={user.photoURL} alt="Avatar" className="w-full h-full object-cover" />
+            <button
+              type="button"
+              onClick={() => setActiveTab('profile')}
+              title="Open Profile"
+              className="w-10 h-10 bg-indigo-500/10 rounded-full flex items-center justify-center text-indigo-600 font-bold border border-indigo-500/25 dark:bg-indigo-500/20 dark:text-indigo-200 dark:border-indigo-300/30 overflow-hidden cursor-pointer hover:ring-2 hover:ring-indigo-500/40 transition"
+            >
+               {headerAvatarSrc ? (
+                <img src={headerAvatarSrc} alt="Avatar" className="w-full h-full object-contain" />
               ) : (
                 <User className="w-5 h-5" />
               )}
-            </div>
+            </button>
             <button 
               onClick={onLogout}
               className="p-2 text-slate-500 hover:text-red-600 hover:bg-red-500/10 dark:text-gray-400 dark:hover:text-red-400 rounded-lg transition-colors"
@@ -721,7 +749,7 @@ const MainApp = ({ user, onLogout }) => {
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-8 pt-16 md:pt-24 pb-12">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-8 pt-12 md:pt-16 pb-12">
         <AnimatePresence mode="wait">
           <motion.div key={activeTab} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.28 }}>
             
@@ -734,12 +762,20 @@ const MainApp = ({ user, onLogout }) => {
                   <BlurText text="Welcome to your Dashboard" delay={90} className="justify-center" />
                 </h3>
                 <p className="text-slate-600 text-lg mb-10 dark:text-gray-400 leading-relaxed max-w-xl">
-                  Your personalized feed is currently empty. Start exploring skills or create your first service listing to get noticed.
+                  Your personalized feed is currently empty. Start exploring skills or customize your mentor & learner profile to get noticed.
                 </p>
-                <StarBorder as="button" onClick={() => setActiveTab('search')} radius={12} duration={5} color={isDark ? "#818cf8" : "#4f46e5"} theme={isDark ? "dark" : "light"}
-                  className="font-bold py-3.5 px-8">
-                  Explore Skills
-                </StarBorder>
+                <div className="flex flex-wrap justify-center gap-4">
+                  <StarBorder as="button" onClick={() => setActiveTab('search')} radius={12} duration={5} color={isDark ? "#818cf8" : "#4f46e5"} theme={isDark ? "dark" : "light"}
+                    className="font-bold py-3.5 px-8">
+                    Explore Skills
+                  </StarBorder>
+                  <button
+                    onClick={() => setActiveTab('profile')}
+                    className="px-7 py-3.5 rounded-xl font-bold text-sm border border-indigo-500/25 text-indigo-600 hover:bg-indigo-500/10 dark:text-indigo-300 dark:border-indigo-400/25 transition cursor-pointer"
+                  >
+                    Manage Profile
+                  </button>
+                </div>
               </div>
             )}
 
@@ -812,6 +848,14 @@ const MainApp = ({ user, onLogout }) => {
                 </div>
               </div>
             )}
+
+            {activeTab === 'profile' && (
+              <ProfileTab
+                user={user}
+                onSignInClick={onNavigateLogin}
+                onAvatarUpdated={onAvatarUpdated}
+              />
+            )}
           </motion.div>
         </AnimatePresence>
       </main>
@@ -850,6 +894,7 @@ export default function App() {
     return 'landing';
   });
   const [user, setUser] = useState(null);
+  const [avatarId, setAvatarId] = useState(null);
   const [isInitializing, setIsInitializing] = useState(true);
 
   useEffect(() => {
@@ -883,13 +928,15 @@ export default function App() {
 
           if (res.ok) {
             const data = await res.json();
+            if (data?.user?.profile?.profile_image_url) {
+              setAvatarId(data.user.profile.profile_image_url);
+            }
             if (data?.user?.hasProfile) {
               setRoute('home');
             } else {
               setRoute('onboarding');
             }
           } else {
-            // Fallback for backend error: check if they literally just signed up via Firebase creation time
             const creationTime = new Date(currentUser.metadata?.creationTime || 0).getTime();
             const lastSignInTime = new Date(currentUser.metadata?.lastSignInTime || 0).getTime();
             const isNewUser = Math.abs(creationTime - lastSignInTime) < 5000;
@@ -898,7 +945,6 @@ export default function App() {
           }
         } catch (e) {
           console.error("Auth state check failed:", e);
-          // Network error fallback: accurately verify if this is an existing Firebase user account
           const creationTime = new Date(currentUser.metadata?.creationTime || 0).getTime();
           const lastSignInTime = new Date(currentUser.metadata?.lastSignInTime || 0).getTime();
           const isNewUser = Math.abs(creationTime - lastSignInTime) < 5000;
@@ -907,6 +953,7 @@ export default function App() {
         }
       } else {
         setUser(null);
+        setAvatarId(null);
         setRoute((currentRoute) => {
           if (currentRoute === 'home' || currentRoute === 'onboarding') return 'landing';
           return currentRoute;
@@ -938,6 +985,7 @@ export default function App() {
       catch (error) { console.error("Error signing out", error); }
     }
     setUser(null);
+    setAvatarId(null);
     setRoute('landing');
   };
 
@@ -973,13 +1021,22 @@ export default function App() {
       {route === 'onboarding' && (
         <OnboardingFlow 
           user={user} 
-          onComplete={() => setRoute('home')} 
+          onComplete={(chosenAvatar) => {
+            if (chosenAvatar) setAvatarId(chosenAvatar);
+            setRoute('home');
+          }} 
           onLogout={handleLogout}
         />
       )}
       
       {route === 'home' && (
-        <MainApp user={user} onLogout={handleLogout} />
+        <MainApp
+          user={user}
+          avatarId={avatarId}
+          onAvatarUpdated={setAvatarId}
+          onLogout={handleLogout}
+          onNavigateLogin={navigateToLogin}
+        />
       )}
     </div>
   );
