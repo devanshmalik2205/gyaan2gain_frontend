@@ -1,22 +1,21 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { 
-  Home, Search, Calendar, User, ArrowRight, BookOpen, 
-  LogOut, Lock, X, Check, ArrowLeft, Briefcase, GraduationCap, ChevronLeft, Plus, Sparkles
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import {
+  Home, Search, Calendar, User, ArrowRight, BookOpen,
+  LogOut, Lock, X, Check, ArrowLeft, Briefcase, GraduationCap,
+  ChevronLeft, Plus, Sparkles, Bell, MessageSquare, Clock,
+  Star, ArrowUpRight, Flame, CheckCircle2, Compass, Layers,
+  SlidersHorizontal, Play
 } from 'lucide-react';
 import { initializeApp } from 'firebase/app';
-import { 
+import {
   getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword,
-  GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut 
+  GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut
 } from 'firebase/auth';
 import { motion, AnimatePresence } from 'motion/react';
 import { animate, stagger } from 'animejs';
 import LandingPage from './landing/LandingPage.jsx';
-import Page from './ui/Page.jsx';
-import AnimatedTabs from './ui/AnimatedTabs.jsx';
 import Loader from './ui/Loader.jsx';
 import SpotlightCard from './reactbits/SpotlightCard.jsx';
-import StarBorder from './reactbits/StarBorder.jsx';
-import BlurText from './reactbits/BlurText.jsx';
 import ThemeToggle from './ui/ThemeToggle.jsx';
 import { useTheme } from './ui/theme.jsx';
 import ProfileTab from './components/ProfileTab.jsx';
@@ -45,10 +44,8 @@ try {
   console.warn("Firebase initialization skipped (missing config).");
 }
 
-// Uses VITE_API_URL from .env, falls back to local server if not found
 const BACKEND_URL = import.meta.env.VITE_API_URL || "http://localhost:10000";
 
-// Generic UUID generator for custom skills generated on the frontend
 const generateUUID = () => {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
     const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
@@ -56,6 +53,9 @@ const generateUUID = () => {
   });
 };
 
+// ==========================================
+// LOGIN PAGE
+// ==========================================
 const LoginPage = ({ onGuestLogin, onBack }) => {
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
@@ -100,16 +100,15 @@ const LoginPage = ({ onGuestLogin, onBack }) => {
   };
 
   return (
-    <div className="flex h-[100dvh] w-full bg-white dark:bg-[#05060b] overflow-hidden font-sans text-slate-900 dark:text-white transition-colors duration-300 relative">
-      
-      {/* Left Side - Full Cover Animation Panel (Hidden on Mobile) */}
+    <div className="flex h-[100dvh] w-full bg-[#f6f6f4] dark:bg-[#090a0f] overflow-hidden font-sans text-slate-900 dark:text-white transition-colors duration-300 relative">
+      {/* Left Side - Full Cover Animation Panel */}
       <div className="hidden lg:flex flex-col justify-between w-[45%] relative overflow-hidden shrink-0 p-10 xl:p-12 shadow-[20px_0_40px_rgba(0,0,0,0.1)] z-30 h-[100dvh]">
          <img 
            src={gyaanAnimation} 
            alt="Gyaan2Gain Experience" 
            className="absolute inset-0 w-full h-full object-cover z-0" 
          />
-         <div className="absolute inset-0 bg-gradient-to-b from-indigo-950/70 via-indigo-950/30 to-indigo-950/90 dark:from-[#05060b]/80 dark:via-[#05060b]/50 dark:to-[#05060b]/95 z-0 pointer-events-none"></div>
+         <div className="absolute inset-0 bg-gradient-to-b from-slate-950/75 via-slate-950/35 to-slate-950/90 z-0 pointer-events-none"></div>
          
          <div className="z-10 flex items-center gap-2 text-white/90 hover:text-white transition-colors cursor-pointer w-fit drop-shadow-md" onClick={onBack}>
            <ArrowRight className="w-4 h-4 rotate-180" />
@@ -117,16 +116,14 @@ const LoginPage = ({ onGuestLogin, onBack }) => {
          </div>
 
          <div className="z-10 mt-auto drop-shadow-lg">
-           <p className="text-sm text-white/80 font-medium tracking-wide">Global knowledge sharing made simple – online mentorships for you.</p>
+           <p className="text-sm text-white/80 font-medium tracking-wide">Global knowledge sharing made simple – peer-to-peer mentorships for you.</p>
          </div>
       </div>
 
       {/* Right Side - Auth Panel */}
       <div className="w-full lg:w-[55%] h-[100dvh] flex flex-col relative z-20 transition-colors duration-300 overflow-y-auto">
         <div className="w-full px-6 py-6 md:px-10 lg:px-16 flex justify-end items-center shrink-0">
-           <div className="flex items-center gap-4">
-             <ThemeToggle />
-           </div>
+           <ThemeToggle />
         </div>
 
         <button onClick={onBack} className="lg:hidden absolute top-8 left-6 flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-slate-800 dark:text-gray-500 dark:hover:text-white transition-colors uppercase tracking-wider">
@@ -135,7 +132,6 @@ const LoginPage = ({ onGuestLogin, onBack }) => {
 
         <div className="flex-1 flex flex-col justify-center items-center px-6 sm:px-12 w-full max-w-md mx-auto py-8">
           <div className="w-full relative flex flex-col items-center">
-            
             <div className="w-full flex justify-center mb-8">
               <img 
                 src={isDark ? logoDark : logoLight} 
@@ -144,7 +140,7 @@ const LoginPage = ({ onGuestLogin, onBack }) => {
               />
             </div>
             
-            <h2 className="text-3xl sm:text-[2.25rem] font-bold text-slate-900 dark:text-white mb-2 tracking-tight text-center w-full">
+            <h2 className="text-3xl sm:text-[2.25rem] font-extrabold text-slate-900 dark:text-white mb-2 tracking-tight text-center w-full">
               {isSignUp ? "Create Account" : "Sign In"}
             </h2>
             <p className="text-slate-500 dark:text-gray-400 mb-8 text-sm sm:text-base text-center w-full">
@@ -158,44 +154,38 @@ const LoginPage = ({ onGuestLogin, onBack }) => {
             )}
 
             <form onSubmit={handleEmailAuth} className="space-y-4 w-full">
-              <div className="relative">
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Email or Username"
-                  className="w-full px-6 py-4 bg-slate-50 text-slate-900 placeholder-slate-400 border border-slate-200 rounded-full focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 dark:bg-white/5 dark:text-white dark:border-white/10 dark:placeholder-gray-500 dark:focus:border-indigo-500 outline-none transition-all text-sm font-medium hover:border-slate-300 dark:hover:border-white/20 shadow-sm"
-                />
-              </div>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Email or Username"
+                className="w-full px-6 py-4 bg-white text-slate-900 placeholder-slate-400 border border-slate-200/80 rounded-full focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 dark:bg-white/5 dark:text-white dark:border-white/10 dark:placeholder-gray-500 outline-none transition-all text-sm font-medium shadow-sm"
+              />
               <div className="relative">
                 <input
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Password"
-                  className="w-full px-6 py-4 bg-slate-50 text-slate-900 placeholder-slate-400 border border-slate-200 rounded-full focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 dark:bg-white/5 dark:text-white dark:border-white/10 dark:placeholder-gray-500 dark:focus:border-indigo-500 outline-none transition-all text-sm font-medium hover:border-slate-300 dark:hover:border-white/20 shadow-sm pr-12"
+                  className="w-full px-6 py-4 bg-white text-slate-900 placeholder-slate-400 border border-slate-200/80 rounded-full focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 dark:bg-white/5 dark:text-white dark:border-white/10 dark:placeholder-gray-500 outline-none transition-all text-sm font-medium shadow-sm pr-12"
                 />
-                <button type="button" className="absolute right-6 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:text-gray-500 dark:hover:text-gray-300 transition-colors">
-                  <Lock className="w-4 h-4" />
-                </button>
+                <Lock className="w-4 h-4 absolute right-6 top-1/2 -translate-y-1/2 text-slate-400" />
               </div>
 
               {!isSignUp && (
                  <div className="flex justify-end pt-1 pb-1 w-full">
-                   <button type="button" className="text-[13px] font-semibold text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 dark:hover:text-indigo-300 transition-colors">
+                   <button type="button" className="text-[13px] font-semibold text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 transition-colors">
                      Forgot password?
                    </button>
                  </div>
               )}
 
               <div className="pt-2">
-                <button type="submit" disabled={loading} className="w-full relative flex items-center justify-center gap-2 px-6 py-4 bg-gradient-to-r from-indigo-600 to-sky-500 text-white text-base font-bold rounded-full shadow-xl shadow-indigo-500/25 hover:shadow-indigo-500/40 hover:-translate-y-0.5 transition-all disabled:opacity-70 disabled:hover:translate-y-0 duration-300">
+                <button type="submit" disabled={loading} className="w-full flex items-center justify-center gap-2 px-6 py-4 bg-[#111318] hover:bg-black dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white text-base font-bold rounded-full shadow-xl transition-all disabled:opacity-70">
                   {loading ? <Loader size={20} color="#ffffff" /> : (
                     <>
-                      <ArrowRight className="w-5 h-5 absolute left-6 opacity-0" />
-                      <span className="flex-1 flex justify-center items-center gap-2">
-                         {isSignUp ? "Sign Up" : "Sign In"} <ArrowRight className="w-4 h-4 font-bold" />
-                      </span>
+                      <span>{isSignUp ? "Sign Up" : "Sign In"}</span>
+                      <ArrowRight className="w-4 h-4 font-bold" />
                     </>
                   )}
                 </button>
@@ -211,7 +201,7 @@ const LoginPage = ({ onGuestLogin, onBack }) => {
                 type="button" 
                 onClick={handleGoogleAuth}
                 disabled={loading}
-                className="w-full flex items-center justify-center gap-3 px-6 py-4 bg-white text-slate-700 font-bold text-sm rounded-full border border-slate-200 hover:bg-slate-50 transition-all dark:bg-transparent dark:text-white dark:border-white/10 dark:hover:bg-white/5 shadow-sm"
+                className="w-full flex items-center justify-center gap-3 px-6 py-4 bg-white text-slate-700 font-bold text-sm rounded-full border border-slate-200 hover:bg-slate-50 transition-all dark:bg-white/5 dark:text-white dark:border-white/10 dark:hover:bg-white/10 shadow-sm"
               >
                 <svg viewBox="0 0 24 24" className="w-4 h-4">
                   <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
@@ -229,7 +219,7 @@ const LoginPage = ({ onGuestLogin, onBack }) => {
                 <button 
                   type="button"
                   onClick={() => setIsSignUp(!isSignUp)} 
-                  className="font-bold text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 dark:hover:text-indigo-300 transition-colors"
+                  className="font-bold text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 transition-colors"
                 >
                   {isSignUp ? 'Sign In' : 'Create an Account'}
                 </button>
@@ -245,19 +235,10 @@ const LoginPage = ({ onGuestLogin, onBack }) => {
             </div>
           </div>
         </div>
-
-        <div className="w-full px-6 py-6 md:px-10 lg:px-16 flex justify-between items-center shrink-0 text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-gray-600">
-           <span>© 2024-2026 Gyaan2Gain Inc.</span>
-           <div className="flex gap-4 sm:gap-8">
-             <button className="hover:text-slate-600 dark:hover:text-gray-400 transition-colors">Contact Us</button>
-             <button className="hover:text-slate-600 dark:hover:text-gray-400 transition-colors flex items-center gap-1">English <span><ArrowRight className="w-2 h-2 rotate-90 opacity-70"/></span></button>
-           </div>
-        </div>
       </div>
     </div>
   );
 };
-
 
 // ==========================================
 // ONBOARDING FLOW COMPONENT (With Character SVG Selector)
@@ -323,9 +304,7 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
   const handleAddCustomSkill = (type) => {
     if (!searchQuery.trim()) return;
     const cleanSearch = searchQuery.trim();
-    
     const existing = availableSkills.find(s => s.name.toLowerCase() === cleanSearch.toLowerCase());
-    
     if (existing) {
        toggleSkill(type, { id: existing.skill_id, name: existing.name, isCustom: false });
     } else {
@@ -375,19 +354,17 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
   const exactMatchExists = availableSkills?.some(s => s?.name?.toLowerCase() === searchQuery.trim().toLowerCase());
 
   return (
-    <div className="flex flex-col md:flex-row h-[100dvh] w-full bg-slate-50 dark:bg-[#05060b] text-slate-900 dark:text-white font-sans transition-colors duration-300 overflow-hidden">
-      
-      {/* Top Bar for Mobile - Horizontal Stepper */}
-      <div className="md:hidden w-full bg-white dark:bg-[#0b0d16] border-b border-slate-200 dark:border-white/5 px-6 py-6 z-20 shadow-sm flex flex-col items-center shrink-0">
+    <div className="flex flex-col md:flex-row h-[100dvh] w-full bg-[#f6f6f4] dark:bg-[#090a0f] text-slate-900 dark:text-white font-sans transition-colors duration-300 overflow-hidden">
+      {/* Top Bar for Mobile */}
+      <div className="md:hidden w-full bg-white dark:bg-[#111318] border-b border-slate-200 dark:border-white/5 px-6 py-6 z-20 shadow-sm flex flex-col items-center shrink-0">
         <div className="w-full flex justify-between items-center mb-6">
-          <button onClick={step > 1 ? handleBack : onLogout} className="text-slate-400 hover:text-slate-800 dark:hover:text-white transition-colors relative z-50 cursor-pointer p-2 -ml-2">
+          <button onClick={step > 1 ? handleBack : onLogout} className="text-slate-400 hover:text-slate-800 dark:hover:text-white transition-colors p-2 -ml-2">
              <ArrowLeft className="w-5 h-5" />
           </button>
           <img src={isDark ? logoDark : logoLight} alt="Gyaan2Gain" className="h-8 w-auto object-contain" />
           <ThemeToggle />
         </div>
         
-        {/* Mobile Stepper */}
         <div className="w-full max-w-sm relative flex justify-between items-start mt-2">
           <div className="absolute top-[1.125rem] left-[10%] right-[10%] h-[2px] bg-slate-100 dark:bg-white/5 z-0" />
           <div className="absolute top-[1.125rem] left-[10%] h-[2px] bg-indigo-600 dark:bg-indigo-500 z-0 transition-all duration-500" style={{ width: `${((step - 1) / 2) * 80}%` }} />
@@ -400,97 +377,85 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
               <div key={s.num} className="relative z-10 flex flex-col items-center gap-2">
                 <div className={`w-9 h-9 rounded-full flex items-center justify-center transition-all duration-500 border-2 ${
                   isCompleted ? 'bg-indigo-600 border-indigo-600 text-white' : 
-                  isActive ? 'bg-white dark:bg-[#0b0d16] border-indigo-600 text-indigo-600 dark:text-indigo-400 shadow-[0_0_0_4px_rgba(79,70,229,0.1)] scale-110' : 
-                  'bg-white dark:bg-[#0b0d16] border-slate-200 dark:border-white/10 text-slate-400 dark:text-gray-500'
+                  isActive ? 'bg-white dark:bg-[#111318] border-indigo-600 text-indigo-600 dark:text-indigo-400 scale-110' : 
+                  'bg-white dark:bg-[#111318] border-slate-200 dark:border-white/10 text-slate-400'
                 }`}>
                   {isCompleted ? <Check className="w-4 h-4" strokeWidth={3} /> : <Icon className="w-4 h-4" />}
                 </div>
-                <span className={`text-[10px] font-bold uppercase tracking-wider ${isActive ? 'text-indigo-600 dark:text-indigo-400' : isCompleted ? 'text-slate-700 dark:text-gray-300' : 'text-slate-400 dark:text-gray-600'}`}>
+                <span className={`text-[10px] font-bold uppercase tracking-wider ${isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400'}`}>
                   Step {s.num}
                 </span>
               </div>
-            )
+            );
           })}
         </div>
       </div>
 
-      {/* Left Sidebar for Desktop - Vertical Stepper */}
-      <div className="hidden md:flex flex-col w-[320px] lg:w-[400px] bg-white dark:bg-[#0b0d16] border-r border-slate-200 dark:border-white/5 p-8 relative z-20 shadow-[4px_0_24px_rgba(0,0,0,0.02)] dark:shadow-none h-full overflow-hidden shrink-0">
-         
-         <div className="flex items-center justify-between mb-12 relative z-50">
-            <button onClick={step > 1 ? handleBack : onLogout} className="flex items-center justify-center w-10 h-10 rounded-full bg-slate-50 hover:bg-slate-100 text-slate-500 hover:text-slate-900 dark:bg-white/5 dark:hover:bg-white/10 dark:text-gray-400 dark:hover:text-white transition-all cursor-pointer">
+      {/* Left Sidebar for Desktop */}
+      <div className="hidden md:flex flex-col w-[320px] lg:w-[380px] bg-[#111318] text-white p-8 relative z-20 h-full overflow-hidden shrink-0">
+         <div className="flex items-center justify-between mb-12">
+            <button onClick={step > 1 ? handleBack : onLogout} className="flex items-center justify-center w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white transition-all cursor-pointer">
               <ChevronLeft className="w-5 h-5 pr-0.5" />
             </button>
             <ThemeToggle />
          </div>
 
-         <div className="flex flex-col flex-1 items-center justify-center w-full -mt-20">
-             <img src={isDark ? logoDark : logoLight} alt="Gyaan2Gain" className="h-24 lg:h-28 w-auto object-contain drop-shadow-sm mb-20" />
+         <div className="flex flex-col flex-1 items-center justify-center w-full -mt-16">
+             <img src={logoDark} alt="Gyaan2Gain" className="h-24 w-auto object-contain mb-16" />
 
              <div className="flex flex-col gap-12 relative px-4 w-full max-w-[240px]">
-                <div className="absolute left-[2.125rem] top-10 bottom-10 w-[2px] bg-slate-100 dark:bg-white/5 z-0" />
-                <div className="absolute left-[2.125rem] top-10 w-[2px] bg-indigo-600 dark:bg-indigo-500 z-0 transition-all duration-500" style={{ height: `${((step - 1) / 2) * 100}%` }} />
+                <div className="absolute left-[2.125rem] top-10 bottom-10 w-[2px] bg-white/10 z-0" />
+                <div className="absolute left-[2.125rem] top-10 w-[2px] bg-teal-400 z-0 transition-all duration-500" style={{ height: `${((step - 1) / 2) * 100}%` }} />
 
                 {steps.map(s => {
                   const isCompleted = step > s.num;
                   const isActive = step === s.num;
                   const Icon = s.icon;
-                  
                   return (
-                    <div key={s.num} className="relative z-10 flex items-start gap-6 group cursor-default">
+                    <div key={s.num} className="relative z-10 flex items-start gap-6">
                       <div className={`w-12 h-12 rounded-full flex items-center justify-center transition-all duration-500 border-2 shrink-0 ${
-                        isCompleted ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg shadow-indigo-600/20' : 
-                        isActive ? 'bg-white dark:bg-[#0b0d16] border-indigo-600 text-indigo-600 dark:text-indigo-400 shadow-[0_0_0_6px_rgba(79,70,229,0.1)] dark:shadow-[0_0_0_6px_rgba(79,70,229,0.2)] scale-[1.15]' : 
-                        'bg-white dark:bg-[#0b0d16] border-slate-200 dark:border-white/10 text-slate-300 dark:text-gray-600'
+                        isCompleted ? 'bg-teal-400 border-teal-400 text-slate-950' : 
+                        isActive ? 'bg-[#111318] border-teal-400 text-teal-400 scale-110' : 
+                        'bg-[#111318] border-white/15 text-gray-500'
                       }`}>
                         {isCompleted ? <Check className="w-5 h-5" strokeWidth={3} /> : <Icon className="w-5 h-5" />}
                       </div>
-                      
-                      <div className={`pt-1.5 transition-opacity duration-300 ${!isActive && !isCompleted ? 'opacity-50' : 'opacity-100'}`}>
-                        <p className={`text-[10px] font-extrabold uppercase tracking-widest mb-1 ${isActive ? 'text-indigo-600 dark:text-indigo-400' : isCompleted ? 'text-slate-500 dark:text-gray-400' : 'text-slate-400 dark:text-gray-600'}`}>
-                          Step {s.num}
-                        </p>
-                        <h4 className={`text-base font-bold ${isActive || isCompleted ? 'text-slate-900 dark:text-white' : 'text-slate-400 dark:text-gray-600'}`}>
-                          {s.title}
-                        </h4>
-                        <p className="text-xs text-slate-500 dark:text-gray-400 mt-1 font-medium">{s.desc}</p>
+                      <div className={`pt-1.5 ${!isActive && !isCompleted ? 'opacity-45' : 'opacity-100'}`}>
+                        <p className="text-[10px] font-extrabold uppercase tracking-widest mb-1 text-teal-400">Step {s.num}</p>
+                        <h4 className="text-base font-bold text-white">{s.title}</h4>
+                        <p className="text-xs text-gray-400 mt-1">{s.desc}</p>
                       </div>
                     </div>
-                  )
+                  );
                 })}
              </div>
          </div>
       </div>
 
       {/* Right Content Panel */}
-      <div className="flex-1 flex flex-col h-full overflow-y-auto relative bg-slate-50 dark:bg-[#05060b] scroll-smooth">
-        
-        <div className="w-full max-w-3xl mx-auto px-6 py-12 md:py-16 lg:px-24 flex-1 flex flex-col justify-start relative z-10 min-h-full">
-          
+      <div className="flex-1 flex flex-col h-full overflow-y-auto relative bg-[#f6f6f4] dark:bg-[#090a0f]">
+        <div className="w-full max-w-3xl mx-auto px-6 py-12 md:py-16 lg:px-20 flex-1 flex flex-col justify-start">
           <AnimatePresence>
             {submitError && (
-              <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="mb-8 w-full bg-red-50 text-red-600 px-6 py-4 rounded-full text-sm flex items-center gap-3 border border-red-100 dark:bg-red-500/10 dark:border-red-500/20 font-medium shadow-sm">
+              <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="mb-8 w-full bg-red-50 text-red-600 px-6 py-4 rounded-full text-sm flex items-center gap-3 border border-red-100 dark:bg-red-500/10 dark:border-red-500/20 font-medium">
                 <X className="w-5 h-5 shrink-0" /> {submitError}
               </motion.div>
             )}
           </AnimatePresence>
 
           <AnimatePresence mode="wait">
-            
-            {/* Step 1: Character Picker & Basic Details */}
             {step === 1 && (
-              <motion.div key="step1" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }} className="space-y-8 w-full">
+              <motion.div key="step1" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-8 w-full">
                 <div>
-                  <h2 className="text-3xl md:text-[2.5rem] font-extrabold text-slate-900 dark:text-white tracking-tight mb-3">Welcome aboard.</h2>
+                  <h2 className="text-3xl md:text-[2.5rem] font-extrabold tracking-tight mb-3">Welcome aboard.</h2>
                   <p className="text-slate-500 dark:text-gray-400 text-lg">Pick the character that best describes you and set up your identity.</p>
                 </div>
 
-                {/* SVG Character Picker Strip */}
                 <div className="space-y-3">
                   <label className="flex items-center gap-1.5 text-xs font-bold text-slate-500 dark:text-gray-400 uppercase tracking-wider ml-4">
                     <Sparkles className="w-3.5 h-3.5 text-indigo-500" /> Choose Your Character ({PROFILE_AVATARS.length} options)
                   </label>
-                  <div className="grid grid-cols-4 sm:grid-cols-6 gap-3 max-h-56 overflow-y-auto p-3 rounded-3xl bg-white dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10 custom-scrollbar">
+                  <div className="grid grid-cols-4 sm:grid-cols-6 gap-3 max-h-56 overflow-y-auto p-3 rounded-3xl bg-white dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
                     {PROFILE_AVATARS.map((av) => {
                       const isSelected = formData.profileImageUrl === av.id;
                       return (
@@ -514,330 +479,1027 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
                   </div>
                 </div>
                 
-                <div className="space-y-6 w-full">
+                <div className="space-y-5 w-full">
                   <div>
                     <label className="block text-xs font-bold text-slate-500 dark:text-gray-400 mb-2 uppercase tracking-wider ml-4">Full Name <span className="text-red-500">*</span></label>
-                    <input type="text" value={formData.fullName} onChange={e => setFormData({...formData, fullName: e.target.value})} placeholder="e.g. John Doe" className="w-full px-6 py-4 bg-white text-slate-900 placeholder-slate-400 border border-transparent rounded-full focus:bg-white focus:ring-2 focus:ring-indigo-500/30 dark:bg-white/[0.04] dark:text-white dark:border-white/5 dark:placeholder-gray-600 dark:focus:bg-white/[0.06] outline-none transition-all font-medium shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)] dark:shadow-none" />
+                    <input type="text" value={formData.fullName} onChange={e => setFormData({...formData, fullName: e.target.value})} placeholder="e.g. Devansh Malik" className="w-full px-6 py-4 bg-white text-slate-900 placeholder-slate-400 rounded-full focus:ring-2 focus:ring-indigo-500/30 dark:bg-white/[0.04] dark:text-white outline-none font-medium shadow-sm" />
                   </div>
                   
                   <div>
                     <label className="block text-xs font-bold text-slate-500 dark:text-gray-400 mb-2 uppercase tracking-wider ml-4">Unique Username <span className="text-red-500">*</span></label>
-                    <input type="text" value={formData.username} onChange={e => setFormData({...formData, username: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '')})} placeholder="e.g. johndoe99" className="w-full px-6 py-4 bg-white text-slate-900 placeholder-slate-400 border border-transparent rounded-full focus:bg-white focus:ring-2 focus:ring-indigo-500/30 dark:bg-white/[0.04] dark:text-white dark:border-white/5 dark:placeholder-gray-600 dark:focus:bg-white/[0.06] outline-none transition-all font-medium shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)] dark:shadow-none" />
-                    <p className="text-[11px] font-medium text-slate-400 dark:text-gray-500 mt-2 ml-4">Letters, numbers, and underscores only.</p>
+                    <input type="text" value={formData.username} onChange={e => setFormData({...formData, username: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '')})} placeholder="e.g. dev2205" className="w-full px-6 py-4 bg-white text-slate-900 placeholder-slate-400 rounded-full focus:ring-2 focus:ring-indigo-500/30 dark:bg-white/[0.04] dark:text-white outline-none font-medium shadow-sm" />
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div className="md:col-span-2">
-                      <label className="block text-xs font-bold text-slate-500 dark:text-gray-400 mb-2 uppercase tracking-wider ml-4">City (Optional)</label>
-                      <input type="text" value={formData.city} onChange={e => setFormData({...formData, city: e.target.value})} placeholder="e.g. Mumbai, India" className="w-full px-6 py-4 bg-white text-slate-900 placeholder-slate-400 border border-transparent rounded-full focus:bg-white focus:ring-2 focus:ring-indigo-500/30 dark:bg-white/[0.04] dark:text-white dark:border-white/5 dark:placeholder-gray-600 dark:focus:bg-white/[0.06] outline-none transition-all font-medium shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)] dark:shadow-none" />
-                    </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 dark:text-gray-400 mb-2 uppercase tracking-wider ml-4">City (Optional)</label>
+                    <input type="text" value={formData.city} onChange={e => setFormData({...formData, city: e.target.value})} placeholder="e.g. Panipat, India" className="w-full px-6 py-4 bg-white text-slate-900 placeholder-slate-400 rounded-full focus:ring-2 focus:ring-indigo-500/30 dark:bg-white/[0.04] dark:text-white outline-none font-medium shadow-sm" />
+                  </div>
 
-                    <div className="md:col-span-2">
-                      <label className="block text-xs font-bold text-slate-500 dark:text-gray-400 mb-2 uppercase tracking-wider ml-4">Short Biography (Optional)</label>
-                      <textarea value={formData.bio} onChange={e => setFormData({...formData, bio: e.target.value})} placeholder="Tell us a bit about your professional background..." rows={4} className="w-full px-6 py-5 bg-white text-slate-900 placeholder-slate-400 border border-transparent rounded-[2rem] focus:bg-white focus:ring-2 focus:ring-indigo-500/30 dark:bg-white/[0.04] dark:text-white dark:border-white/5 dark:placeholder-gray-600 dark:focus:bg-white/[0.06] outline-none transition-all resize-none font-medium custom-scrollbar shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)] dark:shadow-none"></textarea>
-                    </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 dark:text-gray-400 mb-2 uppercase tracking-wider ml-4">Short Biography (Optional)</label>
+                    <textarea value={formData.bio} onChange={e => setFormData({...formData, bio: e.target.value})} placeholder="Tell us a bit about your skills and learning goals..." rows={3} className="w-full px-6 py-4 bg-white text-slate-900 placeholder-slate-400 rounded-3xl focus:ring-2 focus:ring-indigo-500/30 dark:bg-white/[0.04] dark:text-white outline-none resize-none font-medium shadow-sm"></textarea>
                   </div>
                 </div>
               </motion.div>
             )}
 
-            {/* Step 2: What I Teach */}
             {step === 2 && (
-              <motion.div key="step2" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }} className="space-y-8 w-full">
+              <motion.div key="step2" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-8 w-full">
                 <div>
-                  <h2 className="text-3xl md:text-[2.5rem] font-extrabold text-slate-900 dark:text-white tracking-tight mb-3">Your Expertise.</h2>
-                  <p className="text-slate-500 dark:text-gray-400 text-lg">Search and select up to 5 skills you are proficient in mentoring.</p>
+                  <h2 className="text-3xl md:text-[2.5rem] font-extrabold tracking-tight mb-3">Your Expertise.</h2>
+                  <p className="text-slate-500 dark:text-gray-400 text-lg">Search and select up to 5 skills you can mentor others in.</p>
                 </div>
 
                 <div className="space-y-6">
                   <div className="relative">
                     <Search className="absolute left-6 top-1/2 -translate-y-1/2 w-5 h-5 text-indigo-400" />
-                    <input type="text" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search for skills (e.g. React, UI Design)..." className="w-full pl-14 pr-6 py-4 bg-white text-slate-900 placeholder-slate-400 border border-transparent rounded-full focus:bg-white focus:ring-2 focus:ring-indigo-500/30 dark:bg-white/[0.04] dark:text-white dark:border-white/5 dark:placeholder-gray-500 dark:focus:bg-white/[0.06] outline-none transition-all font-semibold shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)] dark:shadow-none" />
+                    <input type="text" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search for skills (e.g. Python, UI Design)..." className="w-full pl-14 pr-6 py-4 bg-white text-slate-900 placeholder-slate-400 rounded-full dark:bg-white/[0.04] dark:text-white outline-none font-semibold shadow-sm" />
                   </div>
 
-                  <div className="flex flex-wrap gap-3 max-h-[400px] overflow-y-auto pr-2 custom-scrollbar items-center">
+                  <div className="flex flex-wrap gap-3 max-h-[380px] overflow-y-auto pr-2 items-center">
                     {filteredSkills.map(skill => {
                       const isSelected = formData.teachSkills.some(s => s.id === skill.skill_id);
                       return (
-                        <button key={skill.skill_id} onClick={() => toggleSkill('teachSkills', { id: skill.skill_id, name: skill.name, isCustom: false })} className={`px-6 py-3.5 rounded-full text-sm font-bold border transition-all duration-300 flex items-center gap-3 ${isSelected ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg shadow-indigo-500/25 scale-[1.02]' : 'bg-white border-transparent text-slate-600 hover:border-indigo-200 dark:bg-white/[0.04] dark:border-transparent dark:text-gray-300 dark:hover:border-white/20 shadow-sm dark:shadow-none'}`}>
-                          {skill.name} 
-                          <span className={`w-4 h-4 rounded-full flex items-center justify-center transition-colors ${isSelected ? 'bg-white/20' : 'bg-slate-100 dark:bg-white/5'}`}>
-                            {isSelected && <Check className="w-3 h-3 text-white" strokeWidth={3.5}/>}
-                          </span>
+                        <button key={skill.skill_id} onClick={() => toggleSkill('teachSkills', { id: skill.skill_id, name: skill.name, isCustom: false })} className={`px-6 py-3 rounded-full text-sm font-bold border transition-all flex items-center gap-2 ${isSelected ? 'bg-[#111318] border-[#111318] text-white dark:bg-indigo-600 dark:border-indigo-600' : 'bg-white border-transparent text-slate-700 dark:bg-white/[0.04] dark:text-gray-300 shadow-sm'}`}>
+                          {skill.name}
+                          {isSelected && <Check className="w-3.5 h-3.5" />}
                         </button>
                       );
                     })}
-                    
                     {searchQuery.trim() && !exactMatchExists && (
-                       <button onClick={() => handleAddCustomSkill('teachSkills')} className="px-6 py-3.5 rounded-full text-sm font-bold border-2 border-dashed border-indigo-300 text-indigo-600 bg-indigo-50/50 hover:bg-indigo-50 hover:border-indigo-400 dark:border-indigo-500/30 dark:text-indigo-400 dark:bg-indigo-500/5 dark:hover:bg-indigo-500/10 transition-all duration-300 flex items-center gap-2 scale-100 hover:scale-[1.02]">
+                       <button onClick={() => handleAddCustomSkill('teachSkills')} className="px-6 py-3 rounded-full text-sm font-bold border-2 border-dashed border-indigo-400 text-indigo-600 dark:text-indigo-300 flex items-center gap-2">
                           <Plus className="w-4 h-4" /> Add "{searchQuery}"
                        </button>
-                    )}
-
-                    {filteredSkills.length === 0 && !searchQuery.trim() && (
-                      <div className="w-full py-16 flex flex-col items-center justify-center text-slate-400 dark:text-gray-600">
-                        <Search className="w-10 h-10 mb-4 opacity-20" />
-                        <p className="text-sm font-semibold">Start typing to search or add skills.</p>
-                      </div>
                     )}
                   </div>
                 </div>
               </motion.div>
             )}
 
-            {/* Step 3: What I Learn */}
             {step === 3 && (
-              <motion.div key="step3" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }} className="space-y-8 w-full">
+              <motion.div key="step3" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-8 w-full">
                 <div>
-                  <h2 className="text-3xl md:text-[2.5rem] font-extrabold text-slate-900 dark:text-white tracking-tight mb-3">Learning Goals.</h2>
-                  <p className="text-slate-500 dark:text-gray-400 text-lg">Search and select up to 5 skills you want to learn from others.</p>
+                  <h2 className="text-3xl md:text-[2.5rem] font-extrabold tracking-tight mb-3">Learning Goals.</h2>
+                  <p className="text-slate-500 dark:text-gray-400 text-lg">Search and select up to 5 skills you want to learn from peers.</p>
                 </div>
 
                 <div className="space-y-6">
                   <div className="relative">
                     <Search className="absolute left-6 top-1/2 -translate-y-1/2 w-5 h-5 text-indigo-400" />
-                    <input type="text" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search for skills..." className="w-full pl-14 pr-6 py-4 bg-white text-slate-900 placeholder-slate-400 border border-transparent rounded-full focus:bg-white focus:ring-2 focus:ring-indigo-500/30 dark:bg-white/[0.04] dark:text-white dark:border-white/5 dark:placeholder-gray-500 dark:focus:bg-white/[0.06] outline-none transition-all font-semibold shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)] dark:shadow-none" />
+                    <input type="text" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search for skills..." className="w-full pl-14 pr-6 py-4 bg-white text-slate-900 placeholder-slate-400 rounded-full dark:bg-white/[0.04] dark:text-white outline-none font-semibold shadow-sm" />
                   </div>
 
-                  <div className="flex flex-wrap gap-3 max-h-[400px] overflow-y-auto pr-2 custom-scrollbar items-center">
+                  <div className="flex flex-wrap gap-3 max-h-[380px] overflow-y-auto pr-2 items-center">
                     {filteredSkills.map(skill => {
                       const isSelected = formData.learnSkills.some(s => s.id === skill.skill_id);
                       return (
-                        <button key={skill.skill_id} onClick={() => toggleSkill('learnSkills', { id: skill.skill_id, name: skill.name, isCustom: false })} className={`px-6 py-3.5 rounded-full text-sm font-bold border transition-all duration-300 flex items-center gap-3 ${isSelected ? 'bg-sky-500 border-sky-500 text-white shadow-lg shadow-sky-500/25 scale-[1.02]' : 'bg-white border-transparent text-slate-600 hover:border-sky-200 dark:bg-white/[0.04] dark:border-transparent dark:text-gray-300 dark:hover:border-white/20 shadow-sm dark:shadow-none'}`}>
-                          {skill.name} 
-                          <span className={`w-4 h-4 rounded-full flex items-center justify-center transition-colors ${isSelected ? 'bg-white/20' : 'bg-slate-100 dark:bg-white/5'}`}>
-                            {isSelected && <Check className="w-3 h-3 text-white" strokeWidth={3.5}/>}
-                          </span>
+                        <button key={skill.skill_id} onClick={() => toggleSkill('learnSkills', { id: skill.skill_id, name: skill.name, isCustom: false })} className={`px-6 py-3 rounded-full text-sm font-bold border transition-all flex items-center gap-2 ${isSelected ? 'bg-teal-500 border-teal-500 text-slate-950' : 'bg-white border-transparent text-slate-700 dark:bg-white/[0.04] dark:text-gray-300 shadow-sm'}`}>
+                          {skill.name}
+                          {isSelected && <Check className="w-3.5 h-3.5" />}
                         </button>
                       );
                     })}
-
                     {searchQuery.trim() && !exactMatchExists && (
-                       <button onClick={() => handleAddCustomSkill('learnSkills')} className="px-6 py-3.5 rounded-full text-sm font-bold border-2 border-dashed border-sky-300 text-sky-600 bg-sky-50/50 hover:bg-sky-50 hover:border-sky-400 dark:border-sky-500/30 dark:text-sky-400 dark:bg-sky-500/5 dark:hover:bg-sky-500/10 transition-all duration-300 flex items-center gap-2 scale-100 hover:scale-[1.02]">
+                       <button onClick={() => handleAddCustomSkill('learnSkills')} className="px-6 py-3 rounded-full text-sm font-bold border-2 border-dashed border-teal-400 text-teal-600 dark:text-teal-300 flex items-center gap-2">
                           <Plus className="w-4 h-4" /> Add "{searchQuery}"
                        </button>
-                    )}
-
-                    {filteredSkills.length === 0 && !searchQuery.trim() && (
-                      <div className="w-full py-16 flex flex-col items-center justify-center text-slate-400 dark:text-gray-600">
-                        <Search className="w-10 h-10 mb-4 opacity-20" />
-                        <p className="text-sm font-semibold">Start typing to search or add skills.</p>
-                      </div>
                     )}
                   </div>
                 </div>
               </motion.div>
             )}
-
           </AnimatePresence>
 
-          {/* Action Buttons */}
-          <div className="flex justify-between items-center mt-12 w-full pt-6 relative z-10">
-            
-            {step > 1 ? (
-              <button onClick={handleBack} className="px-8 py-4 text-sm font-bold text-slate-600 hover:text-slate-900 bg-white border border-transparent hover:border-slate-200 rounded-full dark:bg-transparent dark:border-white/5 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white transition-all flex items-center gap-2 shadow-sm dark:shadow-none">
-                <ArrowLeft className="w-4 h-4" /> Previous
-              </button>
-            ) : (
-              <button onClick={onLogout} className="px-8 py-4 text-sm font-bold text-slate-600 hover:text-slate-900 bg-white border border-transparent hover:border-slate-200 rounded-full dark:bg-transparent dark:border-white/5 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white transition-all flex items-center gap-2 shadow-sm dark:shadow-none">
-                <ArrowLeft className="w-4 h-4" /> Back to Login
-              </button>
-            )}
+          <div className="flex justify-between items-center mt-12 w-full pt-6">
+            <button onClick={step > 1 ? handleBack : onLogout} className="px-8 py-4 text-sm font-bold text-slate-600 bg-white rounded-full dark:bg-white/5 dark:text-gray-300 flex items-center gap-2 shadow-sm">
+              <ArrowLeft className="w-4 h-4" /> {step > 1 ? 'Previous' : 'Back to Login'}
+            </button>
             
             {step < 3 ? (
-              <button onClick={() => { handleNext(); setSearchQuery(''); }} className="px-10 py-4 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-full shadow-xl shadow-indigo-600/25 transition-all flex items-center gap-2 ml-auto group">
-                Next Step <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+              <button onClick={() => { handleNext(); setSearchQuery(''); }} className="px-10 py-4 bg-[#111318] dark:bg-indigo-600 text-white text-sm font-bold rounded-full shadow-xl flex items-center gap-2 ml-auto">
+                Next Step <ArrowRight className="w-4 h-4" />
               </button>
             ) : (
-              <button onClick={handleSubmit} disabled={loading} className="px-10 py-4 bg-slate-900 hover:bg-black text-white dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 text-sm font-bold rounded-full shadow-xl shadow-slate-900/20 dark:shadow-white/20 transition-all flex items-center gap-2 ml-auto disabled:opacity-70 group">
-                {loading ? <Loader size={18} color={isDark ? "#0f111a" : "#fff"} /> : "Complete Profile"} <Check className="w-4 h-4 group-hover:scale-110 transition-transform" />
+              <button onClick={handleSubmit} disabled={loading} className="px-10 py-4 bg-teal-400 hover:bg-teal-300 text-slate-950 text-sm font-extrabold rounded-full shadow-xl flex items-center gap-2 ml-auto disabled:opacity-70">
+                {loading ? <Loader size={18} color="#090a0f" /> : "Complete Profile"} <Check className="w-4 h-4" />
               </button>
             )}
           </div>
-
         </div>
       </div>
     </div>
   );
 };
 
-
-const PANEL = 'rounded-[2rem] border border-indigo-900/10 bg-white/70 backdrop-blur-xl shadow-2xl shadow-indigo-300/50 dark:border-white/10 dark:bg-white/[0.035] dark:shadow-indigo-950/30';
-const TILE = 'rounded-2xl! p-5! cursor-pointer group';
+// ==========================================
+// DATA & CONSTANTS FOR REHAULED WORKSPACE
+// ==========================================
 const BOOKING_COLUMNS = ['Requested', 'Accepted', 'Trial · 48h', 'Completed'];
+
 const SAMPLE_BOOKINGS = [
-  { id: 1, col: 0, skill: 'Maths tutoring', who: 'Aarav S.', price: '₹300/hr' },
-  { id: 2, col: 0, skill: 'Logo design', who: 'Meera K.', price: '₹500/hr' },
-  { id: 3, col: 1, skill: 'Guitar basics', who: 'Kabir R.', price: '₹250/hr' },
-  { id: 4, col: 2, skill: 'React help', who: 'Ishaan P.', price: '₹400/hr' },
-  { id: 5, col: 3, skill: 'Sketching', who: 'Nisha T.', price: '₹200/hr' },
+  { id: 1, col: 0, skill: 'Maths Tutoring', category: 'Academic', who: 'Aarav Sharma', price: '₹300/hr', time: 'Today, 05:30 PM', trial: false },
+  { id: 2, col: 0, skill: 'UI/UX Design Systems', category: 'Design', who: 'Meera Kapoor', price: '₹500/hr', time: 'Tomorrow, 07:00 PM', trial: true },
+  { id: 3, col: 1, skill: 'Acoustic Guitar Basics', category: 'Music', who: 'Kabir Rao', price: '₹250/hr', time: 'Thu, 06:00 PM', trial: false },
+  { id: 4, col: 2, skill: 'React & Tailwind Help', category: 'Technology', who: 'Ishaan Patel', price: '₹400/hr', time: '38h left in Trial', trial: true },
+  { id: 5, col: 3, skill: 'Portrait Sketching', category: 'Design', who: 'Nisha Tiwari', price: '₹200/hr', time: 'Completed', trial: false },
 ];
 
+const DISCOVER_CATALOG = [
+  { id: 1, title: 'React & Tailwind Architecture', mentor: 'Aarav Sharma', city: 'Bengaluru', category: 'Technology', price: 400, rating: 4.9, trial: true, bg: 'bg-[#ede9fe] dark:bg-violet-500/15', avatar: 'svg:Afterclap-2.svg' },
+  { id: 2, title: 'Figma UI/UX Prototyping', mentor: 'Priya Nair', city: 'Mumbai', category: 'Design', price: 350, rating: 4.85, trial: true, bg: 'bg-[#fef3c7] dark:bg-amber-500/15', avatar: 'svg:OSLO-4.svg' },
+  { id: 3, title: 'Python Automation & APIs', mentor: 'Rohan Verma', city: 'Delhi', category: 'Technology', price: 450, rating: 4.8, trial: true, bg: 'bg-[#dbeafe] dark:bg-sky-500/15', avatar: 'svg:Upstream-3.svg' },
+  { id: 4, title: 'Acoustic Guitar & Chords', mentor: 'Kabir Rao', city: 'Pune', category: 'Music', price: 300, rating: 4.75, trial: false, bg: 'bg-[#fce7f3] dark:bg-pink-500/15', avatar: 'svg:Funny Bunny-3.svg' },
+  { id: 5, title: 'Brand Identity & Posters', mentor: 'Meera Kapoor', city: 'Jaipur', category: 'Design', price: 500, rating: 4.9, trial: true, bg: 'bg-[#dcfce7] dark:bg-emerald-500/15', avatar: 'svg:Guacamole-1.svg' },
+  { id: 6, title: 'Spoken English & Interviews', mentor: 'Ananya Sen', city: 'Kolkata', category: 'Languages', price: 0, rating: 4.95, trial: false, bg: 'bg-[#f3e8ff] dark:bg-purple-500/15', avatar: 'svg:Teamwork-2.svg' },
+];
+
+const WEEKLY_ACTIVITY_BARS = [
+  { day: 'Sun', teach: 35, learn: 55 },
+  { day: 'Mon', teach: 50, learn: 70 },
+  { day: 'Tue', teach: 65, learn: 90, highlight: true },
+  { day: 'Wed', teach: 45, learn: 60 },
+  { day: 'Thu', teach: 55, learn: 82 },
+  { day: 'Fri', teach: 30, learn: 50 },
+  { day: 'Sat', teach: 60, learn: 85 },
+];
+
+// ==========================================
+// REHAULED MAIN APPLICATION SHELL & HOME
+// ==========================================
 const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin }) => {
   const { isDark } = useTheme();
-  const [activeTab, setActiveTab] = useState('home');
-  const [category, setCategory] = useState('All Categories');
+  const [activeTab, setActiveTab] = useState('home'); // 'home' | 'search' | 'bookings' | 'profile'
+  const [globalSearch, setGlobalSearch] = useState('');
+  const [category, setCategory] = useState('All');
   const [bookings, setBookings] = useState(SAMPLE_BOOKINGS);
-  const stageRef = useRef(null);
+  const [selectedDay, setSelectedDay] = useState(16);
+  const [liveOverview, setLiveOverview] = useState(null);
   const gridRef = useRef(null);
-  const floatRef = useRef(null);
-  const advance = (id) => setBookings(list => list.map(b => b.id === id ? { ...b, col: (b.col + 1) % BOOKING_COLUMNS.length } : b));
-  const skills = [1, 2, 3, 4, 5, 6, 7, 8].map(i => ({ i, category: i % 2 ? 'Technology' : 'Design' }));
-  const visibleSkills = skills.filter(s => category === 'All Categories' || s.category === category);
 
-  const navItems = [
-    { id: 'home', icon: Home, label: 'Home' },
-    { id: 'search', icon: Search, label: 'Discover' },
-    { id: 'bookings', icon: Calendar, label: 'Bookings' },
-    { id: 'profile', icon: User, label: 'Profile' },
-  ];
+  const isGuest = Boolean(user?.isGuest);
+  const headerAvatarSrc = resolveAvatarSrc(avatarId, user?.photoURL);
+
+  // Fetch live profile + skills + peers for Home Dashboard widgets
+  useEffect(() => {
+    if (isGuest || !user) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = await user.getIdToken();
+        const res = await fetch(`${BACKEND_URL}/api/profile/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.ok && !cancelled) {
+          const data = await res.json();
+          setLiveOverview(data);
+          if (data?.profile?.profile_image_url) {
+            onAvatarUpdated?.(data.profile.profile_image_url);
+          }
+        }
+      } catch (err) {
+        console.error("Dashboard overview fetch skipped:", err);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [user, isGuest]);
+
+  const advanceBooking = (id) =>
+    setBookings((list) =>
+      list.map((b) => (b.id === id ? { ...b, col: (b.col + 1) % BOOKING_COLUMNS.length } : b))
+    );
+
+  const visibleSkills = useMemo(() => {
+    return DISCOVER_CATALOG.filter((item) => {
+      const matchCat = category === 'All' || item.category === category;
+      const q = globalSearch.trim().toLowerCase();
+      const matchQuery =
+        !q ||
+        item.title.toLowerCase().includes(q) ||
+        item.mentor.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q);
+      return matchCat && matchQuery;
+    });
+  }, [category, globalSearch]);
 
   useEffect(() => {
     if (activeTab !== 'search' || !gridRef.current) return;
     const tiles = gridRef.current.querySelectorAll('[data-tile]');
-    const a = animate(tiles, { opacity: [0, 1], translateY: [22, 0], scale: [0.96, 1], delay: stagger(70), duration: 650, ease: 'outExpo' });
+    const a = animate(tiles, {
+      opacity: [0, 1],
+      translateY: [18, 0],
+      delay: stagger(60),
+      duration: 500,
+      ease: 'outExpo',
+    });
     return () => a.cancel();
-  }, [activeTab, category]);
+  }, [activeTab, category, globalSearch]);
 
-  useEffect(() => {
-    if (activeTab !== 'home' || !floatRef.current) return;
-    const a = animate(floatRef.current, { translateY: [-7, 7], rotate: [-3, 3], duration: 2600, ease: 'inOutSine', loop: true, alternate: true });
-    return () => a.cancel();
-  }, [activeTab]);
+  const navItems = [
+    { id: 'home', icon: Home, label: 'Home' },
+    { id: 'search', icon: Compass, label: 'Discover' },
+    { id: 'bookings', icon: Calendar, label: 'Bookings' },
+    { id: 'profile', icon: User, label: 'Profile' },
+  ];
 
-  const headerAvatarSrc = resolveAvatarSrc(avatarId, user?.photoURL);
+  const displayName =
+    liveOverview?.profile?.full_name ||
+    (isGuest ? 'Guest Explorer' : user?.displayName || user?.email?.split('@')[0] || 'Mentor');
+
+  const teachSkills = liveOverview?.teachSkills || [];
+  const learnSkills = liveOverview?.learnSkills || [];
+  const availability = liveOverview?.availability || [];
+  const suggestedPeers = liveOverview?.suggestedPeers || [];
+
+  const completedCount = bookings.filter((b) => b.col === 3).length + (liveOverview?.stats?.completed_sessions || 0);
+  const activeCount = bookings.filter((b) => b.col === 1 || b.col === 2).length;
+  const totalSkillsCount = teachSkills.length + learnSkills.length || 6;
+
+  // Calendar grid (30-day layout inspired by reference #1)
+  const calendarCells = [
+    { d: 31, muted: true }, { d: 1 }, { d: 2 }, { d: 3 }, { d: 4 }, { d: 5 }, { d: 6 },
+    { d: 7 }, { d: 8 }, { d: 9 }, { d: 10 }, { d: 11 }, { d: 12 }, { d: 13 },
+    { d: 14 }, { d: 15 }, { d: 16 }, { d: 17 }, { d: 18 }, { d: 19 }, { d: 20 },
+    { d: 21 }, { d: 22 }, { d: 23 }, { d: 24 }, { d: 25 }, { d: 26 }, { d: 27 },
+    { d: 28 }, { d: 29 }, { d: 30 }, { d: 1, muted: true }, { d: 2, muted: true }, { d: 3, muted: true }, { d: 4, muted: true },
+  ];
 
   return (
-    <Page surfaceRef={stageRef} beamPosition={0.64} intensity={1.35} spill={0.25} className="flex flex-col pb-24 md:pb-0">
-      <header className="bg-white/70 backdrop-blur-xl border-b border-slate-900/10 dark:bg-[#05060b]/55 dark:border-white/10 sticky top-0 z-40">
-        <div className="max-w-7xl mx-auto px-4 md:px-8 h-16 md:h-20 flex items-center justify-between">
-          <div className="flex items-center gap-2 text-indigo-600 font-extrabold text-xl dark:text-indigo-400">
-            <img src={isDark ? logoDark : logoLight} alt="Gyaan2Gain" className="h-8 w-auto drop-shadow-sm object-contain" />
+    <div className="min-h-screen w-full bg-[#f4f4f1] dark:bg-[#090a0f] text-slate-900 dark:text-white font-sans transition-colors duration-300 flex p-2 sm:p-4 md:p-5 gap-4 md:gap-6 pb-24 md:pb-5">
+      
+      {/* ============================================================
+          LEFT DARK ROUNDED SIDEBAR RAIL (Desktop — Reference #1)
+         ============================================================ */}
+      <aside className="hidden md:flex flex-col justify-between w-24 lg:w-28 bg-[#111318] dark:bg-[#12141c] text-white rounded-[2rem] py-7 px-3 shrink-0 sticky top-5 h-[calc(100vh-2.5rem)] shadow-2xl shadow-black/15 border border-white/5">
+        {/* Brand Mark */}
+        <div className="flex flex-col items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('home')}
+            className="w-12 h-12 rounded-2xl bg-white/10 hover:bg-white/15 flex items-center justify-center p-2 transition cursor-pointer"
+            title="Gyaan2Gain Home"
+          >
+            <img src={logoDark} alt="Gyaan2Gain" className="w-full h-full object-contain" />
+          </button>
+          <span className="text-[10px] font-extrabold tracking-widest uppercase text-white/80">
+            G2G
+          </span>
+        </div>
+
+        {/* Center Navigation Pills */}
+        <nav className="flex flex-col items-center gap-4 my-auto">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className="group flex flex-col items-center gap-1.5 w-full cursor-pointer"
+              >
+                <div
+                  className={`w-12 h-12 rounded-full flex items-center justify-center transition-all duration-200 ${
+                    isActive
+                      ? 'bg-white text-[#111318] shadow-lg scale-105'
+                      : 'text-gray-400 hover:text-white hover:bg-white/10'
+                  }`}
+                >
+                  <Icon className="w-5 h-5" strokeWidth={isActive ? 2.4 : 2} />
+                </div>
+                <span
+                  className={`text-[11px] font-semibold tracking-wide transition-colors ${
+                    isActive ? 'text-white' : 'text-gray-400 group-hover:text-gray-200'
+                  }`}
+                >
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Bottom Theme & Logout */}
+        <div className="flex flex-col items-center gap-4">
+          <ThemeToggle />
+          <button
+            type="button"
+            onClick={onLogout}
+            className="flex flex-col items-center gap-1 text-gray-400 hover:text-rose-400 transition-colors cursor-pointer"
+            title="Logout"
+          >
+            <div className="w-11 h-11 rounded-full hover:bg-rose-500/15 flex items-center justify-center">
+              <LogOut className="w-5 h-5" />
+            </div>
+            <span className="text-[10px] font-semibold">Logout</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* ============================================================
+          MAIN WORKSPACE CANVAS
+         ============================================================ */}
+      <div className="flex-1 min-w-0 flex flex-col gap-5 max-w-[1440px] mx-auto">
+        
+        {/* Top Greeting & Search Header Bar (References #1 & #2) */}
+        <header className="flex flex-wrap items-center justify-between gap-4 px-1 pt-1">
+          <div className="flex items-center gap-3">
+            {/* Mobile Logo */}
+            <img
+              src={isDark ? logoDark : logoLight}
+              alt="Gyaan2Gain"
+              className="md:hidden h-8 w-auto object-contain"
+            />
+            <div>
+              <h1 className="text-xl sm:text-2xl md:text-[1.7rem] font-normal text-slate-800 dark:text-gray-200 tracking-tight">
+                Welcome back! <span className="font-extrabold text-slate-950 dark:text-white">{displayName}</span>
+              </h1>
+              <p className="hidden sm:block text-xs text-slate-500 dark:text-gray-400 mt-0.5">
+                Peer-to-peer skill exchange · Learn by doing, mentor what you know.
+              </p>
+            </div>
           </div>
 
-          <nav className="hidden md:block">
-            <AnimatedTabs tabs={navItems.map(n => ({ id: n.id, label: n.label, icon: <n.icon className="w-4 h-4" /> }))} activeTab={activeTab} onChange={setActiveTab} />
-          </nav>
-
-          <div className="flex items-center gap-3 md:gap-4">
-            <ThemeToggle />
-            <div className="hidden md:block text-right">
-              <div className="text-sm font-bold text-slate-900 dark:text-white max-w-[150px] truncate">
-                {user?.isGuest ? 'Guest User' : (user?.displayName || user?.email || 'Verified User')}
-              </div>
+          {/* Search Pill + Notification + User Chip */}
+          <div className="flex items-center gap-3 ml-auto">
+            <div className="relative hidden sm:block w-64 lg:w-80">
+              <input
+                type="text"
+                value={globalSearch}
+                onChange={(e) => {
+                  setGlobalSearch(e.target.value);
+                  if (activeTab === 'home' && e.target.value.trim()) setActiveTab('search');
+                }}
+                placeholder="Search skills, mentors, trials..."
+                className="w-full pl-5 pr-11 py-2.5 rounded-full bg-white dark:bg-[#141720] border border-slate-200/80 dark:border-white/10 text-sm text-slate-900 dark:text-white placeholder-slate-400 outline-none focus:ring-2 focus:ring-teal-500/30 shadow-sm"
+              />
+              <Search className="w-4 h-4 text-slate-400 absolute right-4 top-1/2 -translate-y-1/2" />
             </div>
+
+            <div className="md:hidden">
+              <ThemeToggle />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('bookings')}
+              className="relative w-10 h-10 rounded-full bg-white dark:bg-[#141720] border border-slate-200/80 dark:border-white/10 flex items-center justify-center text-slate-700 dark:text-gray-200 hover:bg-slate-50 transition shadow-sm cursor-pointer"
+              title="Active Sessions & Notifications"
+            >
+              <Bell className="w-4 h-4" />
+              <span className="w-2 h-2 rounded-full bg-teal-500 absolute top-2.5 right-2.5" />
+            </button>
+
             <button
               type="button"
               onClick={() => setActiveTab('profile')}
-              title="Open Profile"
-              className="w-10 h-10 bg-indigo-500/10 rounded-full flex items-center justify-center text-indigo-600 font-bold border border-indigo-500/25 dark:bg-indigo-500/20 dark:text-indigo-200 dark:border-indigo-300/30 overflow-hidden cursor-pointer hover:ring-2 hover:ring-indigo-500/40 transition"
+              className="flex items-center gap-2.5 pl-3 pr-1.5 py-1 rounded-full bg-white dark:bg-[#141720] border border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 transition shadow-sm cursor-pointer"
             >
-               {headerAvatarSrc ? (
-                <img src={headerAvatarSrc} alt="Avatar" className="w-full h-full object-contain" />
-              ) : (
-                <User className="w-5 h-5" />
-              )}
-            </button>
-            <button 
-              onClick={onLogout}
-              className="p-2 text-slate-500 hover:text-red-600 hover:bg-red-500/10 dark:text-gray-400 dark:hover:text-red-400 rounded-lg transition-colors"
-              title="Logout"
-            >
-              <LogOut className="w-5 h-5" />
+              <span className="hidden lg:block text-xs font-bold text-slate-800 dark:text-gray-200 max-w-[120px] truncate">
+                {displayName}
+              </span>
+              <div className="w-8 h-8 rounded-full bg-[#e0f2fe] dark:bg-indigo-500/20 overflow-hidden flex items-center justify-center">
+                {headerAvatarSrc ? (
+                  <img src={headerAvatarSrc} alt="Avatar" className="w-full h-full object-contain" />
+                ) : (
+                  <User className="w-4 h-4 text-indigo-600" />
+                )}
+              </div>
             </button>
           </div>
-        </div>
-      </header>
+        </header>
 
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-8 pt-12 md:pt-16 pb-12">
-        <AnimatePresence mode="wait">
-          <motion.div key={activeTab} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.28 }}>
-            
-            {activeTab === 'home' && (
-              <div ref={stageRef} className={`${PANEL} min-h-[52vh] flex flex-col items-center justify-center text-center px-6 py-16 mx-auto max-w-3xl`}>
-                <div ref={floatRef} className="w-24 h-24 bg-white border border-slate-900/10 shadow-lg shadow-indigo-300/60 rounded-[2rem] dark:bg-white/[0.06] dark:border-white/15 dark:shadow-indigo-900/40 flex items-center justify-center mb-8">
-                  <BookOpen className="w-12 h-12 text-indigo-600 dark:text-indigo-300" />
-                </div>
-                <h3 className="text-3xl md:text-4xl font-extrabold text-slate-900 mb-4 dark:text-white">
-                  <BlurText text="Welcome to your Dashboard" delay={90} className="justify-center" />
-                </h3>
-                <p className="text-slate-600 text-lg mb-10 dark:text-gray-400 leading-relaxed max-w-xl">
-                  Your personalized feed is currently empty. Start exploring skills or customize your mentor & learner profile to get noticed.
-                </p>
-                <div className="flex flex-wrap justify-center gap-4">
-                  <StarBorder as="button" onClick={() => setActiveTab('search')} radius={12} duration={5} color={isDark ? "#818cf8" : "#4f46e5"} theme={isDark ? "dark" : "light"}
-                    className="font-bold py-3.5 px-8">
-                    Explore Skills
-                  </StarBorder>
-                  <button
-                    onClick={() => setActiveTab('profile')}
-                    className="px-7 py-3.5 rounded-xl font-bold text-sm border border-indigo-500/25 text-indigo-600 hover:bg-indigo-500/10 dark:text-indigo-300 dark:border-indigo-400/25 transition cursor-pointer"
-                  >
-                    Manage Profile
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {activeTab === 'search' && (
-              <div>
-                <div className="flex justify-between items-end mb-16">
-                  <div>
-                    <h2 className="text-3xl font-bold text-slate-900 dark:text-white">Discover</h2>
-                    <p className="text-slate-700 mt-1 dark:text-gray-300 [text-shadow:0_0_14px_#eef0ff,0_0_4px_#eef0ff] dark:[text-shadow:0_0_14px_#05060b,0_0_4px_#05060b]">Find the perfect mentor or skill to learn.</p>
-                  </div>
-                  <div className="hidden md:flex gap-2">
-                    <select value={category} onChange={(e) => setCategory(e.target.value)} className="bg-white border border-slate-300 rounded-lg px-4 py-2 font-medium text-slate-800 outline-none dark:bg-white/[0.06] dark:border-white/10 dark:text-gray-100 focus:ring-2 focus:ring-indigo-500">
-                      <option className="bg-white text-slate-900 dark:bg-gray-900 dark:text-white">All Categories</option>
-                      <option className="bg-white text-slate-900 dark:bg-gray-900 dark:text-white">Technology</option>
-                      <option className="bg-white text-slate-900 dark:bg-gray-900 dark:text-white">Design</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div ref={stageRef} className={`${PANEL} p-5 md:p-8`}>
-                  <div ref={gridRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                    {visibleSkills.map(({ i }) => (
-                      <SpotlightCard key={i} data-tile className={TILE} theme={isDark ? "dark" : "light"} spotlightColor={isDark ? "#818cf8" : "#6366f1"} intensity={0.22}>
-                        <div className="w-12 h-12 bg-indigo-500/10 border border-indigo-500/25 rounded-xl flex items-center justify-center mb-4 text-indigo-600 dark:bg-indigo-500/15 dark:border-indigo-300/20 dark:text-indigo-300 group-hover:scale-110 transition-transform">
-                          <BookOpen className="w-6 h-6" />
+        {/* ============================================================
+            TAB VIEWS
+           ============================================================ */}
+        <main className="flex-1">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.22 }}
+            >
+              {/* ======================================================
+                  1. HOME DASHBOARD (Bento Grid inspired by References #1, #2, #4)
+                 ====================================================== */}
+              {activeTab === 'home' && (
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+                  
+                  {/* LEFT / CENTER BENTO AREA (8 cols on XL) */}
+                  <div className="xl:col-span-8 space-y-5">
+                    
+                    {/* Top Row: 3 Pastel KPI Stat Cards (Reference #1) */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      {/* KPI 1: Soft Ice Blue */}
+                      <div
+                        onClick={() => setActiveTab('bookings')}
+                        className="rounded-[1.75rem] bg-[#d9ebf4] dark:bg-sky-950/50 border border-sky-900/5 dark:border-sky-400/15 p-5 flex flex-col justify-between h-36 cursor-pointer hover:scale-[1.01] transition-transform"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-slate-700 dark:text-sky-200">
+                            Sessions Completed
+                          </span>
+                          <span className="w-8 h-8 rounded-full bg-white/70 dark:bg-white/10 flex items-center justify-center text-slate-800 dark:text-sky-200">
+                            <CheckCircle2 className="w-4 h-4" />
+                          </span>
                         </div>
-                        <h3 className="font-bold text-lg text-slate-900 mb-1 dark:text-white">Skill Example {i}</h3>
-                        <p className="text-slate-600 text-sm mb-4 dark:text-gray-400 line-clamp-2">Learn fundamentals and advanced techniques from verified professionals.</p>
-                        <div className="flex items-center justify-between mt-auto pt-4 border-t border-slate-900/10 dark:border-white/10">
-                          <span className="text-sm font-bold text-slate-900 dark:text-white">₹500 <span className="text-slate-500 dark:text-gray-500 font-normal">/hr</span></span>
-                          <span className="text-indigo-600 font-semibold text-sm dark:text-indigo-300">View details</span>
+                        <div className="text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+                          {String(completedCount).padStart(2, '0')}
                         </div>
-                      </SpotlightCard>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
+                      </div>
 
-            {activeTab === 'bookings' && (
-              <div>
-                <div className="mb-16">
-                  <h2 className="text-3xl font-bold text-slate-900 dark:text-white">Bookings</h2>
-                  <p className="text-slate-700 mt-1 dark:text-gray-300 [text-shadow:0_0_14px_#eef0ff,0_0_4px_#eef0ff] dark:[text-shadow:0_0_14px_#05060b,0_0_4px_#05060b]">Track every session from request to review.</p>
-                </div>
-                <div ref={stageRef} className={`${PANEL} p-5 md:p-8`}>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                    {BOOKING_COLUMNS.map((name, ci) => {
-                      const items = bookings.filter(b => b.col === ci);
-                      return (
-                        <div key={name}>
-                          <div className="flex items-center justify-between mb-3 px-1 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-gray-500">
-                            <span>{name}</span><span>{items.length}</span>
+                      {/* KPI 2: Soft Periwinkle Lavender */}
+                      <div
+                        onClick={() => setActiveTab('bookings')}
+                        className="rounded-[1.75rem] bg-[#e2e3f8] dark:bg-indigo-950/55 border border-indigo-900/5 dark:border-indigo-400/15 p-5 flex flex-col justify-between h-36 cursor-pointer hover:scale-[1.01] transition-transform"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-slate-700 dark:text-indigo-200">
+                            Active & 48h Trials
+                          </span>
+                          <span className="w-8 h-8 rounded-full bg-white/70 dark:bg-white/10 flex items-center justify-center text-slate-800 dark:text-indigo-200">
+                            <Flame className="w-4 h-4" />
+                          </span>
+                        </div>
+                        <div className="text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+                          {String(activeCount).padStart(2, '0')}
+                        </div>
+                      </div>
+
+                      {/* KPI 3: Soft Blush Pink */}
+                      <div
+                        onClick={() => setActiveTab('profile')}
+                        className="rounded-[1.75rem] bg-[#f6e3f4] dark:bg-fuchsia-950/45 border border-fuchsia-900/5 dark:border-fuchsia-400/15 p-5 flex flex-col justify-between h-36 cursor-pointer hover:scale-[1.01] transition-transform"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-slate-700 dark:text-fuchsia-200">
+                            Skills Mapped
+                          </span>
+                          <span className="w-8 h-8 rounded-full bg-white/70 dark:bg-white/10 flex items-center justify-center text-slate-800 dark:text-fuchsia-200">
+                            <Clock className="w-4 h-4" />
+                          </span>
+                        </div>
+                        <div className="text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+                          {String(totalSkillsCount).padStart(2, '0')}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Middle Bento Row: Select Category + Dark Hours Activity Chart */}
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                      
+                      {/* Select Category & Featured Skill Tracks (Reference #1 Left Card) */}
+                      <div className="lg:col-span-6 rounded-[1.85rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-5 sm:p-6 space-y-5 shadow-sm">
+                        <div className="flex items-center justify-between">
+                          <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+                            Select Category
+                          </h2>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('search')}
+                            className="w-8 h-8 rounded-full border border-slate-200 dark:border-white/15 flex items-center justify-center text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+                            title="Explore All Skills"
+                          >
+                            <ArrowUpRight className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        {/* 3 Category Mini Tiles */}
+                        <div className="grid grid-cols-3 gap-2.5">
+                          {[
+                            { name: 'Design', bg: 'bg-[#f4f2ee] dark:bg-white/5', icon: Layers },
+                            { name: 'Technology', bg: 'bg-[#e8e7fb] dark:bg-indigo-500/15', icon: BookOpen },
+                            { name: 'Music', bg: 'bg-[#e5f6ea] dark:bg-emerald-500/15', icon: Sparkles },
+                          ].map((cat) => {
+                            const CatIcon = cat.icon;
+                            return (
+                              <button
+                                key={cat.name}
+                                type="button"
+                                onClick={() => {
+                                  setCategory(cat.name);
+                                  setActiveTab('search');
+                                }}
+                                className={`${cat.bg} rounded-2xl p-3 flex flex-col items-center justify-center gap-2 hover:scale-[1.03] transition cursor-pointer`}
+                              >
+                                <div className="w-9 h-9 rounded-xl bg-white dark:bg-[#111318] flex items-center justify-center text-slate-800 dark:text-white shadow-xs">
+                                  <CatIcon className="w-4 h-4" />
+                                </div>
+                                <span className="text-[11px] font-bold text-slate-800 dark:text-gray-200">
+                                  {cat.name}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* 2 Highlighted Skill Cards (Warm Cream + Soft Lavender) */}
+                        <div className="space-y-3">
+                          <div
+                            onClick={() => setActiveTab('search')}
+                            className="rounded-3xl bg-[#f7f4cf] dark:bg-amber-500/15 p-4 flex items-center justify-between cursor-pointer hover:brightness-[0.98] transition"
+                          >
+                            <div className="space-y-1.5">
+                              <div className="w-9 h-9 rounded-full bg-[#111318] text-white flex items-center justify-center">
+                                <Layers className="w-4 h-4" />
+                              </div>
+                              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white pt-1">
+                                UI/UX & Figma Systems
+                              </h3>
+                              <p className="text-[11px] font-medium text-slate-600 dark:text-gray-300">
+                                48h Trial Available · ₹350/session
+                              </p>
+                            </div>
+                            <span className="w-9 h-9 rounded-full border border-slate-900/15 dark:border-white/20 flex items-center justify-center text-slate-900 dark:text-white shrink-0">
+                              <ArrowUpRight className="w-4 h-4" />
+                            </span>
                           </div>
-                          <div className="space-y-4 min-h-[8rem]">
-                            {items.map(b => (
-                              <motion.button layout layoutId={`booking-${b.id}`} transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-                                key={b.id} onClick={() => advance(b.id)}
-                                className="w-full text-left bg-white p-5 rounded-2xl border border-slate-900/10 shadow-sm hover:shadow-md hover:border-indigo-400/50 dark:bg-white/[0.05] dark:border-white/10 dark:hover:bg-white/[0.09] dark:hover:border-indigo-300/30 transition-colors">
-                                <h3 className="font-bold text-lg text-slate-900 mb-1 dark:text-white">{b.skill}</h3>
-                                <p className="text-slate-600 text-sm mb-4 dark:text-gray-400">with {b.who}</p>
-                                <span className="text-sm font-bold text-slate-900 dark:text-white">{b.price}</span>
+
+                          <div
+                            onClick={() => setActiveTab('search')}
+                            className="rounded-3xl bg-[#e3e2f5] dark:bg-indigo-500/15 p-4 flex items-center justify-between cursor-pointer hover:brightness-[0.98] transition"
+                          >
+                            <div className="space-y-1.5">
+                              <div className="w-9 h-9 rounded-full bg-[#111318] text-white flex items-center justify-center">
+                                <BookOpen className="w-4 h-4" />
+                              </div>
+                              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white pt-1">
+                                Full-Stack React & Python
+                              </h3>
+                              <p className="text-[11px] font-medium text-slate-600 dark:text-gray-300">
+                                1-on-1 Peer Mentorship · ₹400/hr
+                              </p>
+                            </div>
+                            <span className="w-9 h-9 rounded-full border border-slate-900/15 dark:border-white/20 flex items-center justify-center text-slate-900 dark:text-white shrink-0">
+                              <ArrowUpRight className="w-4 h-4" />
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Right Sub-Column: Dark "Exchange Activity" Bar Chart + Task Schedule Calendar */}
+                      <div className="lg:col-span-6 space-y-5">
+                        {/* Dark Charcoal Activity Bar Chart Card (Reference #1) */}
+                        <div className="rounded-[1.85rem] bg-[#111318] dark:bg-[#141722] text-white p-5 sm:p-6 shadow-xl border border-white/5">
+                          <div className="flex items-center justify-between mb-4">
+                            <div>
+                              <h2 className="text-base font-extrabold text-white">Exchange Activity</h2>
+                              <p className="text-[11px] text-gray-400">Mentoring vs Learning hours</p>
+                            </div>
+                            <span className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-gray-300">
+                              <SlidersHorizontal className="w-3.5 h-3.5" />
+                            </span>
+                          </div>
+
+                          <div className="flex items-end justify-between gap-2.5 h-36 pt-4 px-1">
+                            {WEEKLY_ACTIVITY_BARS.map((bar) => (
+                              <div key={bar.day} className="flex-1 flex flex-col items-center gap-2 h-full justify-end">
+                                <div className="flex items-end gap-1 h-24 w-full justify-center">
+                                  <div
+                                    className="w-2 rounded-full bg-white/85 transition-all duration-500"
+                                    style={{ height: `${bar.teach}%` }}
+                                    title={`Teaching: ${bar.teach}%`}
+                                  />
+                                  <div
+                                    className={`w-2 rounded-full transition-all duration-500 ${
+                                      bar.highlight ? 'bg-teal-400 shadow-[0_0_12px_rgba(45,212,191,0.6)]' : 'bg-teal-400/80'
+                                    }`}
+                                    style={{ height: `${bar.learn}%` }}
+                                    title={`Learning: ${bar.learn}%`}
+                                  />
+                                </div>
+                                <span className="text-[10px] font-semibold text-gray-400">{bar.day}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Interactive Session Schedule Calendar Card (Reference #1) */}
+                        <div className="rounded-[1.85rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-5 sm:p-6 shadow-sm">
+                          <div className="flex items-center justify-between mb-4">
+                            <div>
+                              <span className="text-[11px] font-semibold text-slate-400 block">
+                                Session Schedule
+                              </span>
+                              <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                                {selectedDay} December, 2026
+                              </h3>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setActiveTab('bookings')}
+                              className="w-8 h-8 rounded-full bg-[#111318] dark:bg-indigo-600 text-white flex items-center justify-center cursor-pointer"
+                              title="Open Bookings"
+                            >
+                              <ArrowUpRight className="w-4 h-4" />
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-7 gap-1 text-center">
+                            {calendarCells.map((cell, idx) => {
+                              const isSelected = !cell.muted && cell.d === selectedDay;
+                              return (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  disabled={cell.muted}
+                                  onClick={() => setSelectedDay(cell.d)}
+                                  className={`h-8 rounded-xl text-xs font-bold transition cursor-pointer ${
+                                    cell.muted
+                                      ? 'text-slate-300 dark:text-gray-700 cursor-default'
+                                      : isSelected
+                                      ? 'bg-teal-500 text-white shadow-sm'
+                                      : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-white/10'
+                                  }`}
+                                >
+                                  {cell.d}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Bottom Row: Top Mentors Strip (Reference #4) */}
+                    <div className="rounded-[1.85rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-5 sm:p-6 shadow-sm">
+                      <div className="flex items-center justify-between mb-4">
+                        <div>
+                          <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+                            Featured Peer Mentors
+                          </h2>
+                          <p className="text-xs text-slate-500 dark:text-gray-400">
+                            Connect directly with verified community members
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('search')}
+                          className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                        >
+                          View all →
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        {(suggestedPeers.length > 0
+                          ? suggestedPeers.slice(0, 3)
+                          : [
+                              { user_id: '1', full_name: 'Aarav Sharma', primary_skill: 'React & Python', teaching_rating: 4.9, profile_image_url: 'svg:Afterclap-2.svg' },
+                              { user_id: '2', full_name: 'Priya Nair', primary_skill: 'UI/UX Design', teaching_rating: 4.85, profile_image_url: 'svg:OSLO-4.svg' },
+                              { user_id: '3', full_name: 'Rohan Verma', primary_skill: 'Acoustic Guitar', teaching_rating: 4.8, profile_image_url: 'svg:Funny Bunny-3.svg' },
+                            ]
+                        ).map((mentor) => {
+                          const mAvatar = resolveAvatarSrc(mentor.profile_image_url);
+                          return (
+                            <div
+                              key={mentor.user_id}
+                              onClick={() => setActiveTab('search')}
+                              className="rounded-2xl bg-[#f8f8f6] dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/10 p-4 flex items-center gap-3.5 hover:border-indigo-400/50 transition cursor-pointer"
+                            >
+                              <div className="w-12 h-12 rounded-2xl bg-[#e0f2fe] dark:bg-indigo-500/20 overflow-hidden shrink-0 flex items-center justify-center">
+                                {mAvatar ? (
+                                  <img src={mAvatar} alt={mentor.full_name} className="w-full h-full object-contain" />
+                                ) : (
+                                  <User className="w-5 h-5 text-indigo-600" />
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                                  {mentor.full_name}
+                                </p>
+                                <p className="text-xs text-slate-500 dark:text-gray-400 truncate">
+                                  {mentor.primary_skill || 'Skill Mentor'}
+                                </p>
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> ★ {Number(mentor.teaching_rating || 4.8).toFixed(1)} · Available
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* RIGHT SIDEBAR WIDGETS (4 cols on XL — Reference #1 Right Column) */}
+                  <div className="xl:col-span-4 space-y-5">
+                    
+                    {/* Ongoing Skill Tracks with Progress Bars (Reference #1 Top Right) */}
+                    <div className="rounded-[1.85rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-5 sm:p-6 space-y-4 shadow-sm">
+                      <div className="flex items-center justify-between">
+                        <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+                          Your Skill Tracks
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('profile')}
+                          className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                      </div>
+
+                      <div className="space-y-4">
+                        {[
+                          {
+                            title: teachSkills[0]?.name || 'Python Programming',
+                            role: 'Teaching',
+                            pct: 92,
+                            barColor: 'bg-teal-500',
+                          },
+                          {
+                            title: teachSkills[1]?.name || 'App Development',
+                            role: 'Teaching',
+                            pct: 74,
+                            barColor: 'bg-fuchsia-400',
+                          },
+                          {
+                            title: learnSkills[0]?.name || 'UI/UX Design',
+                            role: 'Learning',
+                            pct: 48,
+                            barColor: 'bg-indigo-400',
+                          },
+                          {
+                            title: learnSkills[1]?.name || 'Public Speaking',
+                            role: 'Learning',
+                            pct: 85,
+                            barColor: 'bg-amber-400',
+                          },
+                        ].map((track, idx) => (
+                          <div key={idx} className="flex items-center gap-3.5">
+                            <div className="w-10 h-10 rounded-xl bg-[#111318] text-white flex items-center justify-center shrink-0">
+                              <BookOpen className="w-4 h-4" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between text-xs mb-1.5">
+                                <span className="font-bold text-slate-900 dark:text-white truncate">
+                                  {track.title}
+                                </span>
+                                <span className="font-bold text-slate-500 dark:text-gray-400 ml-2">
+                                  {track.pct}%
+                                </span>
+                              </div>
+                              <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-white/10 overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full ${track.barColor}`}
+                                  style={{ width: `${track.pct}%` }}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Upcoming Sessions (Pastel Banner Cards — Reference #1 Middle Right) */}
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between px-1">
+                        <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+                          Upcoming Sessions
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('bookings')}
+                          className="text-xs font-bold text-slate-500 hover:text-slate-900 dark:text-gray-400 dark:hover:text-white cursor-pointer"
+                        >
+                          Board →
+                        </button>
+                      </div>
+
+                      <div
+                        onClick={() => setActiveTab('bookings')}
+                        className="rounded-3xl bg-[#d9ebf4] dark:bg-sky-950/55 p-4 flex items-center gap-3.5 cursor-pointer hover:scale-[1.01] transition-transform"
+                      >
+                        <div className="w-11 h-11 rounded-2xl bg-[#111318] text-white flex items-center justify-center shrink-0">
+                          <Play className="w-4 h-4 fill-white" />
+                        </div>
+                        <div className="min-w-0">
+                          <h4 className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                            React Hooks Deep Dive
+                          </h4>
+                          <p className="text-xs text-slate-600 dark:text-sky-200/80">
+                            With Aarav Sharma · Today, 6:00 PM
+                          </p>
+                        </div>
+                      </div>
+
+                      <div
+                        onClick={() => setActiveTab('bookings')}
+                        className="rounded-3xl bg-[#e2e3f8] dark:bg-indigo-950/55 p-4 flex items-center gap-3.5 cursor-pointer hover:scale-[1.01] transition-transform"
+                      >
+                        <div className="w-11 h-11 rounded-2xl bg-[#111318] text-white flex items-center justify-center shrink-0">
+                          <Sparkles className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <h4 className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                            Figma Prototyping (48h Trial)
+                          </h4>
+                          <p className="text-xs text-slate-600 dark:text-indigo-200/80">
+                            With Priya Nair · Tomorrow, 7:30 PM
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Dark Quick-Slot Cards (Reference #1 Bottom Right) */}
+                    <div className="space-y-3">
+                      <h2 className="text-base font-extrabold text-slate-900 dark:text-white px-1">
+                        Your Teaching Windows
+                      </h2>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div
+                          onClick={() => setActiveTab('profile')}
+                          className="rounded-3xl bg-[#111318] dark:bg-[#141722] text-white p-4 space-y-3 cursor-pointer hover:bg-black transition border border-white/5"
+                        >
+                          <div className="w-9 h-9 rounded-full bg-[#f7f4cf] text-slate-950 flex items-center justify-center">
+                            <Clock className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <h4 className="text-xs font-extrabold text-white">Evening Slot</h4>
+                            <p className="text-[10px] text-gray-400 mt-0.5">
+                              {availability[0] ? `${availability[0].start_time} – ${availability[0].end_time}` : 'Mon & Wed · 6–9 PM'}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div
+                          onClick={() => setActiveTab('profile')}
+                          className="rounded-3xl bg-[#111318] dark:bg-[#141722] text-white p-4 space-y-3 cursor-pointer hover:bg-black transition border border-white/5"
+                        >
+                          <div className="w-9 h-9 rounded-full bg-[#f6e3f4] text-slate-950 flex items-center justify-center">
+                            <Calendar className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <h4 className="text-xs font-extrabold text-white">Weekend Jam</h4>
+                            <p className="text-[10px] text-gray-400 mt-0.5">
+                              {availability[1] ? `${availability[1].start_time} – ${availability[1].end_time}` : 'Sat · 11 AM–3 PM'}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ======================================================
+                  2. DISCOVER TAB (Pastel Skill Cards + Category Pills)
+                 ====================================================== */}
+              {activeTab === 'search' && (
+                <div className="space-y-6">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-[#141720] rounded-[1.85rem] p-6 border border-slate-200/70 dark:border-white/10">
+                    <div>
+                      <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white">
+                        Discover Peer Mentors & Skills
+                      </h2>
+                      <p className="text-sm text-slate-500 dark:text-gray-400 mt-1">
+                        Book an instant session or test compatibility with an optional 48-hour trial.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {['All', 'Technology', 'Design', 'Music', 'Languages'].map((cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setCategory(cat)}
+                          className={`px-4 py-2 rounded-full text-xs font-bold transition cursor-pointer ${
+                            category === cat
+                              ? 'bg-[#111318] text-white dark:bg-indigo-600'
+                              : 'bg-[#f4f4f1] text-slate-600 hover:bg-slate-200 dark:bg-white/5 dark:text-gray-300'
+                          }`}
+                        >
+                          {cat}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div ref={gridRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                    {visibleSkills.map((item) => {
+                      const mentorImg = resolveAvatarSrc(item.avatar);
+                      return (
+                        <SpotlightCard
+                          key={item.id}
+                          data-tile
+                          className="rounded-[1.85rem]! p-6! bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 flex flex-col justify-between shadow-sm"
+                          theme={isDark ? 'dark' : 'light'}
+                          spotlightColor={isDark ? '#818cf8' : '#6366f1'}
+                          intensity={0.18}
+                        >
+                          <div>
+                            <div className={`${item.bg} rounded-2xl p-4 mb-4 flex items-center justify-between`}>
+                              <span className="text-xs font-extrabold uppercase tracking-wider text-slate-800 dark:text-white">
+                                {item.category}
+                              </span>
+                              {item.trial && (
+                                <span className="px-2.5 py-1 rounded-full bg-[#111318] text-white text-[10px] font-bold">
+                                  48h Trial
+                                </span>
+                              )}
+                            </div>
+
+                            <h3 className="text-lg font-extrabold text-slate-900 dark:text-white mb-2">
+                              {item.title}
+                            </h3>
+
+                            <div className="flex items-center gap-2.5 mb-5">
+                              <div className="w-8 h-8 rounded-full bg-indigo-500/10 overflow-hidden">
+                                {mentorImg && <img src={mentorImg} alt={item.mentor} className="w-full h-full object-contain" />}
+                              </div>
+                              <div className="text-xs">
+                                <p className="font-bold text-slate-800 dark:text-gray-200">{item.mentor}</p>
+                                <p className="text-slate-500 dark:text-gray-400">{item.city} · ★ {item.rating}</p>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-white/10">
+                            <span className="text-base font-extrabold text-slate-900 dark:text-white">
+                              {item.price === 0 ? 'Peer Exchange' : `₹${item.price}`}
+                              {item.price > 0 && <span className="text-xs font-normal text-slate-500"> /hr</span>}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setActiveTab('bookings')}
+                              className="px-4 py-2 rounded-full bg-[#111318] hover:bg-black dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white text-xs font-bold transition cursor-pointer"
+                            >
+                              Request Session
+                            </button>
+                          </div>
+                        </SpotlightCard>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* ======================================================
+                  3. BOOKINGS KANBAN TAB
+                 ====================================================== */}
+              {activeTab === 'bookings' && (
+                <div className="space-y-6">
+                  <div className="bg-white dark:bg-[#141720] rounded-[1.85rem] p-6 border border-slate-200/70 dark:border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white">
+                        Bookings & 48-Hour Trials
+                      </h2>
+                      <p className="text-sm text-slate-500 dark:text-gray-400 mt-1">
+                        Click any booking card to advance its lifecycle stage.
+                      </p>
+                    </div>
+                    <span className="text-xs font-bold px-3.5 py-2 rounded-full bg-teal-500/15 text-teal-700 dark:text-teal-300 w-fit">
+                      Offline UPI / Cash Settlement Enabled
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                    {BOOKING_COLUMNS.map((name, ci) => {
+                      const items = bookings.filter((b) => b.col === ci);
+                      return (
+                        <div
+                          key={name}
+                          className="rounded-[1.85rem] bg-white/80 dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-4 space-y-3"
+                        >
+                          <div className="flex items-center justify-between px-2 pt-1 text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-gray-400">
+                            <span>{name}</span>
+                            <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-white">
+                              {items.length}
+                            </span>
+                          </div>
+
+                          <div className="space-y-3 min-h-[10rem]">
+                            {items.map((b) => (
+                              <motion.button
+                                layout
+                                layoutId={`booking-${b.id}`}
+                                transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+                                key={b.id}
+                                onClick={() => advanceBooking(b.id)}
+                                className="w-full text-left bg-[#f8f8f6] dark:bg-white/[0.04] p-4 rounded-2xl border border-slate-200/70 dark:border-white/10 hover:border-indigo-400 transition cursor-pointer space-y-2.5"
+                              >
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-300">
+                                    {b.category}
+                                  </span>
+                                  {b.trial && (
+                                    <span className="text-[10px] font-bold text-teal-600 dark:text-teal-400">
+                                      48h Trial
+                                    </span>
+                                  )}
+                                </div>
+                                <h3 className="font-extrabold text-base text-slate-900 dark:text-white">
+                                  {b.skill}
+                                </h3>
+                                <p className="text-xs text-slate-500 dark:text-gray-400">
+                                  with <span className="font-semibold text-slate-700 dark:text-gray-200">{b.who}</span>
+                                </p>
+                                <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-white/10 text-xs font-bold">
+                                  <span className="text-slate-900 dark:text-white">{b.price}</span>
+                                  <span className="text-slate-400">{b.time}</span>
+                                </div>
                               </motion.button>
                             ))}
                           </div>
@@ -846,45 +1508,49 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
                     })}
                   </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {activeTab === 'profile' && (
-              <ProfileTab
-                user={user}
-                onSignInClick={onNavigateLogin}
-                onAvatarUpdated={onAvatarUpdated}
-              />
-            )}
-          </motion.div>
-        </AnimatePresence>
-      </main>
-
-      <div className="md:hidden fixed bottom-6 left-1/2 -translate-x-1/2 w-[90%] max-w-sm bg-white/90 backdrop-blur border border-slate-900/10 text-slate-900 rounded-2xl shadow-2xl shadow-indigo-300/60 dark:bg-gray-900/90 dark:border-white/10 dark:text-white flex justify-around p-2 z-50">
-        {navItems.map(item => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => setActiveTab(item.id)}
-                className={`relative flex flex-col items-center justify-center w-16 py-2 transition-all ${
-                  isActive ? 'text-indigo-700 dark:text-white' : 'text-slate-500 hover:text-slate-800 dark:text-gray-400 dark:hover:text-gray-200'
-                }`}
-              >
-                {isActive && (
-                  <span className="absolute top-0 w-8 h-1 bg-indigo-500 rounded-b-full shadow-[0_0_8px_rgba(99,102,241,0.6)]"></span>
-                )}
-                <Icon className={`w-6 h-6 mb-1 ${isActive ? 'translate-y-0.5' : ''} transition-transform`} />
-                <span className="text-[10px] font-medium tracking-wide">{item.label}</span>
-              </button>
-            )
-          })}
+              {/* ======================================================
+                  4. REHAULED PROFILE TAB
+                 ====================================================== */}
+              {activeTab === 'profile' && (
+                <ProfileTab
+                  user={user}
+                  onSignInClick={onNavigateLogin}
+                  onAvatarUpdated={onAvatarUpdated}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </main>
       </div>
-    </Page>
+
+      {/* Mobile Floating Dark Pill Navigation */}
+      <div className="md:hidden fixed bottom-4 left-1/2 -translate-x-1/2 w-[92%] max-w-sm bg-[#111318] text-white rounded-full shadow-2xl border border-white/10 flex justify-around py-2 px-3 z-50">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const isActive = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              onClick={() => setActiveTab(item.id)}
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold transition-all ${
+                isActive ? 'bg-white text-[#111318]' : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              {isActive && <span>{item.label}</span>}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 };
 
+// ==========================================
+// ROOT APP ROUTER
+// ==========================================
 export default function App() {
   const [route, setRoute] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -991,14 +1657,14 @@ export default function App() {
 
   if (isInitializing) {
     return (
-      <div className="w-full min-h-screen flex items-center justify-center bg-white dark:bg-[#05060b]">
+      <div className="w-full min-h-screen flex items-center justify-center bg-[#f4f4f1] dark:bg-[#090a0f]">
         <Loader size={44} />
       </div>
     );
   }
 
   return (
-    <div className="w-full min-h-screen bg-white dark:bg-[#05060b]">
+    <div className="w-full min-h-screen bg-[#f4f4f1] dark:bg-[#090a0f]">
       {route === 'landing' && (
         <LandingPage 
           onGetStarted={navigateToLogin} 
