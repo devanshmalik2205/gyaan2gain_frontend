@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Home, Search, Calendar, User, ArrowRight, BookOpen,
   LogOut, Lock, X, Check, ArrowLeft, Briefcase, GraduationCap,
@@ -604,14 +604,35 @@ const SAMPLE_BOOKINGS = [
   { id: 5, col: 3, skill: 'Portrait Sketching', category: 'Design', who: 'Nisha Tiwari', price: '₹200/hr', time: 'Completed', trial: false },
 ];
 
-const DISCOVER_CATALOG = [
-  { id: 1, title: 'React & Tailwind Architecture', mentor: 'Aarav Sharma', city: 'Bengaluru', category: 'Technology', price: 400, rating: 4.9, trial: true, bg: 'bg-[#ede9fe] dark:bg-violet-500/15', avatar: 'svg:Afterclap-2.svg' },
-  { id: 2, title: 'Figma UI/UX Prototyping', mentor: 'Priya Nair', city: 'Mumbai', category: 'Design', price: 350, rating: 4.85, trial: true, bg: 'bg-[#fef3c7] dark:bg-amber-500/15', avatar: 'svg:OSLO-4.svg' },
-  { id: 3, title: 'Python Automation & APIs', mentor: 'Rohan Verma', city: 'Delhi', category: 'Technology', price: 450, rating: 4.8, trial: true, bg: 'bg-[#dbeafe] dark:bg-sky-500/15', avatar: 'svg:Upstream-3.svg' },
-  { id: 4, title: 'Acoustic Guitar & Chords', mentor: 'Kabir Rao', city: 'Pune', category: 'Music', price: 300, rating: 4.75, trial: false, bg: 'bg-[#fce7f3] dark:bg-pink-500/15', avatar: 'svg:Funny Bunny-3.svg' },
-  { id: 5, title: 'Brand Identity & Posters', mentor: 'Meera Kapoor', city: 'Jaipur', category: 'Design', price: 500, rating: 4.9, trial: true, bg: 'bg-[#dcfce7] dark:bg-emerald-500/15', avatar: 'svg:Guacamole-1.svg' },
-  { id: 6, title: 'Spoken English & Interviews', mentor: 'Ananya Sen', city: 'Kolkata', category: 'Languages', price: 0, rating: 4.95, trial: false, bg: 'bg-[#f3e8ff] dark:bg-purple-500/15', avatar: 'svg:Teamwork-2.svg' },
+const DISCOVER_CATEGORIES = ['All', 'Technology', 'Design', 'Music', 'Languages', 'Other'];
+const CARD_BGS = [
+  'bg-[#ede9fe] dark:bg-violet-500/15',
+  'bg-[#fef3c7] dark:bg-amber-500/15',
+  'bg-[#dbeafe] dark:bg-sky-500/15',
+  'bg-[#fce7f3] dark:bg-pink-500/15',
+  'bg-[#dcfce7] dark:bg-emerald-500/15',
+  'bg-[#f3e8ff] dark:bg-purple-500/15',
 ];
+const PRICE_UNITS = { PER_HOUR: '/hr', PER_SESSION: '/session', PER_DAY: '/day', FIXED: ' fixed' };
+
+// Maps one row from GET /api/listings onto the shape the Discover card renders
+const mapListing = (l, i) => {
+  const price = Number(l.price) || 0;
+  const rating = Number(l.teaching_rating) || 0;
+  return {
+    id: l.listing_id,
+    title: l.title,
+    mentor: l.provider_name || l.provider_username || 'Mentor',
+    city: l.provider_city || '',
+    category: l.category_name || 'Other',
+    price,
+    priceUnit: PRICE_UNITS[l.pricing_type] || '',
+    rating: rating > 0 ? rating.toFixed(1) : null,
+    trial: Boolean(l.trial_available),
+    bg: CARD_BGS[i % CARD_BGS.length],
+    avatar: l.provider_avatar || null,
+  };
+};
 
 const WEEKLY_ACTIVITY_BARS = [
   { day: 'Sun', teach: 35, learn: 55 },
@@ -668,18 +689,38 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
       list.map((b) => (b.id === id ? { ...b, col: (b.col + 1) % BOOKING_COLUMNS.length } : b))
     );
 
-  const visibleSkills = useMemo(() => {
-    return DISCOVER_CATALOG.filter((item) => {
-      const matchCat = category === 'All' || item.category === category;
-      const q = globalSearch.trim().toLowerCase();
-      const matchQuery =
-        !q ||
-        item.title.toLowerCase().includes(q) ||
-        item.mentor.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q);
-      return matchCat && matchQuery;
-    });
-  }, [category, globalSearch]);
+  // Live Discover feed from the backend (public route, no login needed)
+  const [listings, setListings] = useState([]);
+  const [listingsLoading, setListingsLoading] = useState(false);
+  const [listingsError, setListingsError] = useState('');
+
+  useEffect(() => {
+    if (activeTab !== 'search') return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setListingsLoading(true);
+      setListingsError('');
+      try {
+        const params = new URLSearchParams({ limit: '48' });
+        if (category !== 'All') params.set('category', category);
+        if (globalSearch.trim()) params.set('search', globalSearch.trim());
+        const res = await fetch(`${BACKEND_URL}/api/listings?${params}`, { signal: controller.signal });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.message || 'Failed to load listings');
+        setListings(data.listings.map(mapListing));
+      } catch (err) {
+        if (err.name === 'AbortError') return;
+        console.error('Discover fetch failed:', err);
+        setListingsError('Could not load listings. Please try again.');
+        setListings([]);
+      } finally {
+        if (!controller.signal.aborted) setListingsLoading(false);
+      }
+    }, 300); // debounce typing
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [activeTab, category, globalSearch]);
+
+  const visibleSkills = listings;
 
   useEffect(() => {
     if (activeTab !== 'search' || !gridRef.current) return;
@@ -692,7 +733,7 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
       ease: 'outExpo',
     });
     return () => a.cancel();
-  }, [activeTab, category, globalSearch]);
+  }, [activeTab, listings]);
 
   const navItems = [
     { id: 'home', icon: Home, label: 'Home' },
@@ -1360,7 +1401,7 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
                     </div>
 
                     <div className="flex flex-wrap gap-2">
-                      {['All', 'Technology', 'Design', 'Music', 'Languages'].map((cat) => (
+                      {DISCOVER_CATEGORIES.map((cat) => (
                         <button
                           key={cat}
                           type="button"
@@ -1376,6 +1417,16 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
                       ))}
                     </div>
                   </div>
+
+                  {listingsLoading && (
+                    <p className="text-sm text-slate-500 dark:text-gray-400">Loading listings…</p>
+                  )}
+                  {listingsError && (
+                    <p className="text-sm text-red-600 dark:text-red-400">{listingsError}</p>
+                  )}
+                  {!listingsLoading && !listingsError && visibleSkills.length === 0 && (
+                    <p className="text-sm text-slate-500 dark:text-gray-400">No listings found.</p>
+                  )}
 
                   <div ref={gridRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                     {visibleSkills.map((item) => {
@@ -1411,7 +1462,7 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
                               </div>
                               <div className="text-xs">
                                 <p className="font-bold text-slate-800 dark:text-gray-200">{item.mentor}</p>
-                                <p className="text-slate-500 dark:text-gray-400">{item.city} · ★ {item.rating}</p>
+                                <p className="text-slate-500 dark:text-gray-400">{[item.city, item.rating ? `★ ${item.rating}` : 'New'].filter(Boolean).join(' · ')}</p>
                               </div>
                             </div>
                           </div>
@@ -1419,7 +1470,7 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
                           <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-white/10">
                             <span className="text-base font-extrabold text-slate-900 dark:text-white">
                               {item.price === 0 ? 'Peer Exchange' : `₹${item.price}`}
-                              {item.price > 0 && <span className="text-xs font-normal text-slate-500"> /hr</span>}
+                              {item.price > 0 && <span className="text-xs font-normal text-slate-500">{item.priceUnit}</span>}
                             </span>
                             <button
                               type="button"
