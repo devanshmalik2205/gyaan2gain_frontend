@@ -19,6 +19,11 @@ import SpotlightCard from './reactbits/SpotlightCard.jsx';
 import ThemeToggle from './ui/ThemeToggle.jsx';
 import { useTheme } from './ui/theme.jsx';
 import ProfileTab from './components/ProfileTab.jsx';
+import {
+  CreateListingModal,
+  ListingBookingModal,
+  formatPricingUnit,
+} from './components/MarketplaceModals.jsx';
 import { PROFILE_AVATARS, resolveAvatarSrc } from './utils/profileAvatars.js';
 
 // Asset Imports
@@ -45,6 +50,17 @@ try {
 }
 
 const BACKEND_URL = import.meta.env.VITE_API_URL || "http://localhost:10000";
+
+// Helper to prevent Render cold-starts or unreachable backends from hanging the UI
+const fetchWithTimeout = async (url, options = {}, timeoutMs = 4500) => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+};
 
 const generateUUID = () => {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
@@ -596,16 +612,7 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
 // ==========================================
 const BOOKING_COLUMNS = ['Requested', 'Accepted', 'Trial · 48h', 'Completed'];
 
-const SAMPLE_BOOKINGS = [
-  { id: 1, col: 0, skill: 'Maths Tutoring', category: 'Academic', who: 'Aarav Sharma', price: '₹300/hr', time: 'Today, 05:30 PM', trial: false },
-  { id: 2, col: 0, skill: 'UI/UX Design Systems', category: 'Design', who: 'Meera Kapoor', price: '₹500/hr', time: 'Tomorrow, 07:00 PM', trial: true },
-  { id: 3, col: 1, skill: 'Acoustic Guitar Basics', category: 'Music', who: 'Kabir Rao', price: '₹250/hr', time: 'Thu, 06:00 PM', trial: false },
-  { id: 4, col: 2, skill: 'React & Tailwind Help', category: 'Technology', who: 'Ishaan Patel', price: '₹400/hr', time: '38h left in Trial', trial: true },
-  { id: 5, col: 3, skill: 'Portrait Sketching', category: 'Design', who: 'Nisha Tiwari', price: '₹200/hr', time: 'Completed', trial: false },
-];
-
-const DISCOVER_CATEGORIES = ['All', 'Technology', 'Design', 'Music', 'Languages', 'Other'];
-const CARD_BGS = [
+const CARD_PASTELS = [
   'bg-[#ede9fe] dark:bg-violet-500/15',
   'bg-[#fef3c7] dark:bg-amber-500/15',
   'bg-[#dbeafe] dark:bg-sky-500/15',
@@ -613,26 +620,57 @@ const CARD_BGS = [
   'bg-[#dcfce7] dark:bg-emerald-500/15',
   'bg-[#f3e8ff] dark:bg-purple-500/15',
 ];
-const PRICE_UNITS = { PER_HOUR: '/hr', PER_SESSION: '/session', PER_DAY: '/day', FIXED: ' fixed' };
 
-// Maps one row from GET /api/listings onto the shape the Discover card renders
-const mapListing = (l, i) => {
-  const price = Number(l.price) || 0;
-  const rating = Number(l.teaching_rating) || 0;
-  return {
-    id: l.listing_id,
-    title: l.title,
-    mentor: l.provider_name || l.provider_username || 'Mentor',
-    city: l.provider_city || '',
-    category: l.category_name || 'Other',
-    price,
-    priceUnit: PRICE_UNITS[l.pricing_type] || '',
-    rating: rating > 0 ? rating.toFixed(1) : null,
-    trial: Boolean(l.trial_available),
-    bg: CARD_BGS[i % CARD_BGS.length],
-    avatar: l.provider_avatar || null,
-  };
-};
+const FALLBACK_LISTINGS = [
+  {
+    listing_id: 'demo-1',
+    provider_id: '11111111-1111-1111-1111-111111111111',
+    title: 'React & Tailwind Architecture',
+    description: 'Build production dashboards, reusable hooks, and responsive interfaces 1-on-1.',
+    provider_name: 'Aarav Sharma',
+    provider_city: 'Bengaluru',
+    skill_name: 'Web Development',
+    category_name: 'Technology',
+    pricing_type: 'PER_HOUR',
+    price: 400,
+    teaching_rating: 4.9,
+    trial_available: true,
+    provider_avatar: 'svg:Afterclap-2.svg',
+    availability: [],
+  },
+  {
+    listing_id: 'demo-2',
+    provider_id: '22222222-2222-2222-2222-222222222222',
+    title: 'Figma UI/UX Prototyping',
+    description: 'Master auto-layout, design systems, and clickable prototypes from scratch.',
+    provider_name: 'Priya Nair',
+    provider_city: 'Mumbai',
+    skill_name: 'UI/UX Design',
+    category_name: 'Design',
+    pricing_type: 'PER_SESSION',
+    price: 350,
+    teaching_rating: 4.85,
+    trial_available: true,
+    provider_avatar: 'svg:OSLO-4.svg',
+    availability: [],
+  },
+  {
+    listing_id: 'demo-3',
+    provider_id: '33333333-3333-3333-3333-333333333333',
+    title: 'Acoustic Guitar & Chords',
+    description: 'Learn strumming patterns, chord transitions, and your first 5 songs smoothly.',
+    provider_name: 'Kabir Rao',
+    provider_city: 'Pune',
+    skill_name: 'Guitar',
+    category_name: 'Music',
+    pricing_type: 'PER_HOUR',
+    price: 300,
+    teaching_rating: 4.75,
+    trial_available: false,
+    provider_avatar: 'svg:Funny Bunny-3.svg',
+    availability: [],
+  },
+];
 
 const WEEKLY_ACTIVITY_BARS = [
   { day: 'Sun', teach: 35, learn: 55 },
@@ -644,25 +682,95 @@ const WEEKLY_ACTIVITY_BARS = [
   { day: 'Sat', teach: 60, learn: 85 },
 ];
 
+function formatTrialCountdown(trialEnd) {
+  if (!trialEnd) return '48h Trial';
+  const diffMs = new Date(trialEnd).getTime() - Date.now();
+  if (diffMs <= 0) return 'Trial Expired';
+  const hrs = Math.floor(diffMs / (1000 * 60 * 60));
+  const mins = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
+  return `${hrs}h ${mins}m left`;
+}
+
 // ==========================================
 // REHAULED MAIN APPLICATION SHELL & HOME
 // ==========================================
-const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin }) => {
+const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNavigateLogin }) => {
   const { isDark } = useTheme();
   const [activeTab, setActiveTab] = useState('home'); // 'home' | 'search' | 'bookings' | 'profile'
   const [globalSearch, setGlobalSearch] = useState('');
   const [category, setCategory] = useState('All');
-  const [bookings, setBookings] = useState(SAMPLE_BOOKINGS);
+  const [trialOnly, setTrialOnly] = useState(false);
+
+  // Live Listings & Modals State
+  const [listings, setListings] = useState([]);
+  const [loadingListings, setLoadingListings] = useState(true);
+  const [createListingOpen, setCreateListingOpen] = useState(false);
+  const [selectedListing, setSelectedListing] = useState(null);
+
+  // Live Role-Aware Bookings State
+  const [bookings, setBookings] = useState([]);
+  const [loadingBookings, setLoadingBookings] = useState(false);
+  const [bookingRoleFilter, setBookingRoleFilter] = useState('ALL'); // 'ALL' | 'LEARNER' | 'TEACHER'
+  const [updatingBookingId, setUpdatingBookingId] = useState(null);
+
   const [selectedDay, setSelectedDay] = useState(16);
   const [liveOverview, setLiveOverview] = useState(null);
+  const [toastMsg, setToastMsg] = useState('');
   const gridRef = useRef(null);
 
   const isGuest = Boolean(user?.isGuest);
   const headerAvatarSrc = resolveAvatarSrc(avatarId, user?.photoURL);
 
-  // Fetch live profile + skills + peers for Home Dashboard widgets
-  useEffect(() => {
+  const showToast = (msg) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(''), 3500);
+  };
+
+  // 1. Fetch Live Service Listings from Neon PostgreSQL
+  const fetchListings = async () => {
+    setLoadingListings(true);
+    try {
+      const res = await fetch(`${BACKEND_URL}/api/listings`);
+      if (res.ok) {
+        const data = await res.json();
+        setListings(data.listings || []);
+      } else {
+        setListings(FALLBACK_LISTINGS);
+      }
+    } catch (err) {
+      console.warn('Listings fetch failed, using fallback:', err);
+      setListings(FALLBACK_LISTINGS);
+    } finally {
+      setLoadingListings(false);
+    }
+  };
+
+  // 2. Fetch Live Role-Aware Bookings (Learner + Teacher)
+  const fetchBookings = async () => {
     if (isGuest || !user) return;
+    setLoadingBookings(true);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch(`${BACKEND_URL}/api/bookings`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setBookings(data.bookings || []);
+      }
+    } catch (err) {
+      console.warn('Bookings fetch failed:', err);
+    } finally {
+      setLoadingBookings(false);
+    }
+  };
+
+  // 3. Fetch Profile Overview + Initial Listings & Bookings
+  useEffect(() => {
+    fetchListings();
+    if (isGuest || !user) return;
+
+    fetchBookings();
     let cancelled = false;
     (async () => {
       try {
@@ -684,43 +792,49 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
     return () => { cancelled = true; };
   }, [user, isGuest]);
 
-  const advanceBooking = (id) =>
-    setBookings((list) =>
-      list.map((b) => (b.id === id ? { ...b, col: (b.col + 1) % BOOKING_COLUMNS.length } : b))
-    );
-
-  // Live Discover feed from the backend (public route, no login needed)
-  const [listings, setListings] = useState([]);
-  const [listingsLoading, setListingsLoading] = useState(false);
-  const [listingsError, setListingsError] = useState('');
-
-  useEffect(() => {
-    if (activeTab !== 'search') return;
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      setListingsLoading(true);
-      setListingsError('');
-      try {
-        const params = new URLSearchParams({ limit: '48' });
-        if (category !== 'All') params.set('category', category);
-        if (globalSearch.trim()) params.set('search', globalSearch.trim());
-        const res = await fetch(`${BACKEND_URL}/api/listings?${params}`, { signal: controller.signal });
-        const data = await res.json();
-        if (!res.ok || !data.success) throw new Error(data.message || 'Failed to load listings');
-        setListings(data.listings.map(mapListing));
-      } catch (err) {
-        if (err.name === 'AbortError') return;
-        console.error('Discover fetch failed:', err);
-        setListingsError('Could not load listings. Please try again.');
-        setListings([]);
-      } finally {
-        if (!controller.signal.aborted) setListingsLoading(false);
+  // Role-aware booking lifecycle transition handler
+  const handleBookingAction = async (bookingId, action) => {
+    if (isGuest || !user) return;
+    setUpdatingBookingId(bookingId);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch(`${BACKEND_URL}/api/bookings/${bookingId}/status`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Action failed');
       }
-    }, 300); // debounce typing
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [activeTab, category, globalSearch]);
+      await fetchBookings();
+      showToast(`Booking updated (${action.replace('_', ' ')})`);
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      setUpdatingBookingId(null);
+    }
+  };
 
-  const visibleSkills = listings;
+  const activeCatalog = listings.length > 0 ? listings : FALLBACK_LISTINGS;
+
+  const visibleSkills = useMemo(() => {
+    return activeCatalog.filter((item) => {
+      const matchCat = category === 'All' || (item.category_name || 'Other') === category;
+      const matchTrial = !trialOnly || Boolean(item.trial_available);
+      const q = globalSearch.trim().toLowerCase();
+      const matchQuery =
+        !q ||
+        item.title?.toLowerCase().includes(q) ||
+        item.skill_name?.toLowerCase().includes(q) ||
+        item.provider_name?.toLowerCase().includes(q) ||
+        item.category_name?.toLowerCase().includes(q);
+      return matchCat && matchTrial && matchQuery;
+    });
+  }, [activeCatalog, category, trialOnly, globalSearch]);
 
   useEffect(() => {
     if (activeTab !== 'search' || !gridRef.current) return;
@@ -733,7 +847,7 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
       ease: 'outExpo',
     });
     return () => a.cancel();
-  }, [activeTab, listings]);
+  }, [activeTab, category, trialOnly, globalSearch, visibleSkills.length]);
 
   const navItems = [
     { id: 'home', icon: Home, label: 'Home' },
@@ -751,11 +865,31 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
   const availability = liveOverview?.availability || [];
   const suggestedPeers = liveOverview?.suggestedPeers || [];
 
-  const completedCount = bookings.filter((b) => b.col === 3).length + (liveOverview?.stats?.completed_sessions || 0);
-  const activeCount = bookings.filter((b) => b.col === 1 || b.col === 2).length;
+  // Map DB booking status into the 4 Kanban columns
+  const mapStatusToCol = (status) => {
+    if (status === 'REQUESTED') return 0;
+    if (status === 'ACCEPTED' || status === 'ACTIVE') return 1;
+    if (status === 'TRIAL_ACTIVE') return 2;
+    if (status === 'COMPLETED') return 3;
+    return -1; // REJECTED / CANCELLED hidden from active board
+  };
+
+  const filteredBookings = useMemo(() => {
+    return bookings.filter((b) => {
+      if (mapStatusToCol(b.status) === -1) return false;
+      if (bookingRoleFilter !== 'ALL' && b.role !== bookingRoleFilter) return false;
+      return true;
+    });
+  }, [bookings, bookingRoleFilter]);
+
+  const completedCount =
+    bookings.filter((b) => b.status === 'COMPLETED').length +
+    (liveOverview?.stats?.completed_sessions || 0);
+  const activeCount = bookings.filter((b) =>
+    ['REQUESTED', 'ACCEPTED', 'ACTIVE', 'TRIAL_ACTIVE'].includes(b.status)
+  ).length;
   const totalSkillsCount = teachSkills.length + learnSkills.length || 6;
 
-  // Calendar grid (30-day layout inspired by reference #1)
   const calendarCells = [
     { d: 31, muted: true }, { d: 1 }, { d: 2 }, { d: 3 }, { d: 4 }, { d: 5 }, { d: 6 },
     { d: 7 }, { d: 8 }, { d: 9 }, { d: 10 }, { d: 11 }, { d: 12 }, { d: 13 },
@@ -767,11 +901,25 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
   return (
     <div className="min-h-screen w-full bg-[#f4f4f1] dark:bg-[#090a0f] text-slate-900 dark:text-white font-sans transition-colors duration-300 flex p-2 sm:p-4 md:p-5 gap-4 md:gap-6 pb-24 md:pb-5">
       
+      {/* Toast Notification Banner */}
+      <AnimatePresence>
+        {toastMsg && (
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 20 }}
+            className="fixed bottom-20 md:bottom-6 right-6 z-50 px-5 py-3 rounded-full bg-[#111318] text-white text-xs sm:text-sm font-bold shadow-2xl border border-white/15 flex items-center gap-2"
+          >
+            <Check className="w-4 h-4 text-teal-400" />
+            <span>{toastMsg}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* ============================================================
-          LEFT DARK ROUNDED SIDEBAR RAIL (Desktop — Reference #1)
+          LEFT DARK ROUNDED SIDEBAR RAIL (Desktop)
          ============================================================ */}
       <aside className="hidden md:flex flex-col justify-between w-24 lg:w-28 bg-[#111318] dark:bg-[#12141c] text-white rounded-[2rem] py-7 px-3 shrink-0 sticky top-5 h-[calc(100vh-2.5rem)] shadow-2xl shadow-black/15 border border-white/5">
-        {/* Brand Mark */}
         <div className="flex flex-col items-center gap-2">
           <button
             type="button"
@@ -786,7 +934,6 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
           </span>
         </div>
 
-        {/* Center Navigation Pills */}
         <nav className="flex flex-col items-center gap-4 my-auto">
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -819,7 +966,6 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
           })}
         </nav>
 
-        {/* Bottom Theme & Logout */}
         <div className="flex flex-col items-center gap-4">
           <ThemeToggle />
           <button
@@ -841,10 +987,9 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
          ============================================================ */}
       <div className="flex-1 min-w-0 flex flex-col gap-5 max-w-[1440px] mx-auto">
         
-        {/* Top Greeting & Search Header Bar (References #1 & #2) */}
+        {/* Top Greeting, Search & "+ Offer a Skill" CTA Bar */}
         <header className="flex flex-wrap items-center justify-between gap-4 px-1 pt-1">
           <div className="flex items-center gap-3">
-            {/* Mobile Logo */}
             <img
               src={isDark ? logoDark : logoLight}
               alt="Gyaan2Gain"
@@ -860,9 +1005,18 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
             </div>
           </div>
 
-          {/* Search Pill + Notification + User Chip */}
-          <div className="flex items-center gap-3 ml-auto">
-            <div className="relative hidden sm:block w-64 lg:w-80">
+          <div className="flex items-center gap-2.5 sm:gap-3 ml-auto">
+            {/* Offer a Skill CTA Button */}
+            <button
+              type="button"
+              onClick={() => setCreateListingOpen(true)}
+              className="px-4 py-2.5 rounded-full bg-teal-400 hover:bg-teal-300 text-slate-950 font-extrabold text-xs sm:text-sm flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+            >
+              <Plus className="w-4 h-4" strokeWidth={2.8} />
+              <span>Offer a Skill</span>
+            </button>
+
+            <div className="relative hidden lg:block w-64">
               <input
                 type="text"
                 value={globalSearch}
@@ -870,8 +1024,8 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
                   setGlobalSearch(e.target.value);
                   if (activeTab === 'home' && e.target.value.trim()) setActiveTab('search');
                 }}
-                placeholder="Search skills, mentors, trials..."
-                className="w-full pl-5 pr-11 py-2.5 rounded-full bg-white dark:bg-[#141720] border border-slate-200/80 dark:border-white/10 text-sm text-slate-900 dark:text-white placeholder-slate-400 outline-none focus:ring-2 focus:ring-teal-500/30 shadow-sm"
+                placeholder="Search skills, mentors..."
+                className="w-full pl-5 pr-10 py-2.5 rounded-full bg-white dark:bg-[#141720] border border-slate-200/80 dark:border-white/10 text-sm text-slate-900 dark:text-white placeholder-slate-400 outline-none focus:ring-2 focus:ring-teal-500/30 shadow-sm"
               />
               <Search className="w-4 h-4 text-slate-400 absolute right-4 top-1/2 -translate-y-1/2" />
             </div>
@@ -884,10 +1038,12 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
               type="button"
               onClick={() => setActiveTab('bookings')}
               className="relative w-10 h-10 rounded-full bg-white dark:bg-[#141720] border border-slate-200/80 dark:border-white/10 flex items-center justify-center text-slate-700 dark:text-gray-200 hover:bg-slate-50 transition shadow-sm cursor-pointer"
-              title="Active Sessions & Notifications"
+              title="Bookings & Trials"
             >
               <Bell className="w-4 h-4" />
-              <span className="w-2 h-2 rounded-full bg-teal-500 absolute top-2.5 right-2.5" />
+              {activeCount > 0 && (
+                <span className="w-2.5 h-2.5 rounded-full bg-teal-500 absolute top-2 right-2" />
+              )}
             </button>
 
             <button
@@ -895,7 +1051,7 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
               onClick={() => setActiveTab('profile')}
               className="flex items-center gap-2.5 pl-3 pr-1.5 py-1 rounded-full bg-white dark:bg-[#141720] border border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 transition shadow-sm cursor-pointer"
             >
-              <span className="hidden lg:block text-xs font-bold text-slate-800 dark:text-gray-200 max-w-[120px] truncate">
+              <span className="hidden xl:block text-xs font-bold text-slate-800 dark:text-gray-200 max-w-[110px] truncate">
                 {displayName}
               </span>
               <div className="w-8 h-8 rounded-full bg-[#e0f2fe] dark:bg-indigo-500/20 overflow-hidden flex items-center justify-center">
@@ -922,17 +1078,14 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
               transition={{ duration: 0.22 }}
             >
               {/* ======================================================
-                  1. HOME DASHBOARD (Bento Grid inspired by References #1, #2, #4)
+                  1. HOME DASHBOARD (Bento Grid)
                  ====================================================== */}
               {activeTab === 'home' && (
                 <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-                  
-                  {/* LEFT / CENTER BENTO AREA (8 cols on XL) */}
                   <div className="xl:col-span-8 space-y-5">
                     
-                    {/* Top Row: 3 Pastel KPI Stat Cards (Reference #1) */}
+                    {/* Top Row: 3 Pastel KPI Stat Cards */}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      {/* KPI 1: Soft Ice Blue */}
                       <div
                         onClick={() => setActiveTab('bookings')}
                         className="rounded-[1.75rem] bg-[#d9ebf4] dark:bg-sky-950/50 border border-sky-900/5 dark:border-sky-400/15 p-5 flex flex-col justify-between h-36 cursor-pointer hover:scale-[1.01] transition-transform"
@@ -950,7 +1103,6 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
                         </div>
                       </div>
 
-                      {/* KPI 2: Soft Periwinkle Lavender */}
                       <div
                         onClick={() => setActiveTab('bookings')}
                         className="rounded-[1.75rem] bg-[#e2e3f8] dark:bg-indigo-950/55 border border-indigo-900/5 dark:border-indigo-400/15 p-5 flex flex-col justify-between h-36 cursor-pointer hover:scale-[1.01] transition-transform"
@@ -968,7 +1120,6 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
                         </div>
                       </div>
 
-                      {/* KPI 3: Soft Blush Pink */}
                       <div
                         onClick={() => setActiveTab('profile')}
                         className="rounded-[1.75rem] bg-[#f6e3f4] dark:bg-fuchsia-950/45 border border-fuchsia-900/5 dark:border-fuchsia-400/15 p-5 flex flex-col justify-between h-36 cursor-pointer hover:scale-[1.01] transition-transform"
@@ -987,10 +1138,8 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
                       </div>
                     </div>
 
-                    {/* Middle Bento Row: Select Category + Dark Hours Activity Chart */}
+                    {/* Middle Bento Row */}
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                      
-                      {/* Select Category & Featured Skill Tracks (Reference #1 Left Card) */}
                       <div className="lg:col-span-6 rounded-[1.85rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-5 sm:p-6 space-y-5 shadow-sm">
                         <div className="flex items-center justify-between">
                           <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
@@ -1006,7 +1155,6 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
                           </button>
                         </div>
 
-                        {/* 3 Category Mini Tiles */}
                         <div className="grid grid-cols-3 gap-2.5">
                           {[
                             { name: 'Design', bg: 'bg-[#f4f2ee] dark:bg-white/5', icon: Layers },
@@ -1035,53 +1183,41 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
                           })}
                         </div>
 
-                        {/* 2 Highlighted Skill Cards (Warm Cream + Soft Lavender) */}
+                        {/* Live Top 2 Listings Preview */}
                         <div className="space-y-3">
-                          <div
-                            onClick={() => setActiveTab('search')}
-                            className="rounded-3xl bg-[#f7f4cf] dark:bg-amber-500/15 p-4 flex items-center justify-between cursor-pointer hover:brightness-[0.98] transition"
-                          >
-                            <div className="space-y-1.5">
-                              <div className="w-9 h-9 rounded-full bg-[#111318] text-white flex items-center justify-center">
-                                <Layers className="w-4 h-4" />
+                          {activeCatalog.slice(0, 2).map((item, idx) => (
+                            <div
+                              key={item.listing_id}
+                              onClick={() => setSelectedListing(item)}
+                              className={`rounded-3xl ${
+                                idx === 0
+                                  ? 'bg-[#f7f4cf] dark:bg-amber-500/15'
+                                  : 'bg-[#e3e2f5] dark:bg-indigo-500/15'
+                              } p-4 flex items-center justify-between cursor-pointer hover:brightness-[0.98] transition`}
+                            >
+                              <div className="space-y-1.5 min-w-0 pr-2">
+                                <div className="w-9 h-9 rounded-full bg-[#111318] text-white flex items-center justify-center">
+                                  {idx === 0 ? <Layers className="w-4 h-4" /> : <BookOpen className="w-4 h-4" />}
+                                </div>
+                                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white pt-1 truncate">
+                                  {item.title}
+                                </h3>
+                                <p className="text-[11px] font-medium text-slate-600 dark:text-gray-300 truncate">
+                                  {item.trial_available ? '48h Trial Available · ' : ''}
+                                  {Number(item.price) === 0
+                                    ? 'Peer Exchange'
+                                    : `₹${Number(item.price).toFixed(0)}${formatPricingUnit(item.pricing_type)}`}
+                                </p>
                               </div>
-                              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white pt-1">
-                                UI/UX & Figma Systems
-                              </h3>
-                              <p className="text-[11px] font-medium text-slate-600 dark:text-gray-300">
-                                48h Trial Available · ₹350/session
-                              </p>
+                              <span className="w-9 h-9 rounded-full border border-slate-900/15 dark:border-white/20 flex items-center justify-center text-slate-900 dark:text-white shrink-0">
+                                <ArrowUpRight className="w-4 h-4" />
+                              </span>
                             </div>
-                            <span className="w-9 h-9 rounded-full border border-slate-900/15 dark:border-white/20 flex items-center justify-center text-slate-900 dark:text-white shrink-0">
-                              <ArrowUpRight className="w-4 h-4" />
-                            </span>
-                          </div>
-
-                          <div
-                            onClick={() => setActiveTab('search')}
-                            className="rounded-3xl bg-[#e3e2f5] dark:bg-indigo-500/15 p-4 flex items-center justify-between cursor-pointer hover:brightness-[0.98] transition"
-                          >
-                            <div className="space-y-1.5">
-                              <div className="w-9 h-9 rounded-full bg-[#111318] text-white flex items-center justify-center">
-                                <BookOpen className="w-4 h-4" />
-                              </div>
-                              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white pt-1">
-                                Full-Stack React & Python
-                              </h3>
-                              <p className="text-[11px] font-medium text-slate-600 dark:text-gray-300">
-                                1-on-1 Peer Mentorship · ₹400/hr
-                              </p>
-                            </div>
-                            <span className="w-9 h-9 rounded-full border border-slate-900/15 dark:border-white/20 flex items-center justify-center text-slate-900 dark:text-white shrink-0">
-                              <ArrowUpRight className="w-4 h-4" />
-                            </span>
-                          </div>
+                          ))}
                         </div>
                       </div>
 
-                      {/* Right Sub-Column: Dark "Exchange Activity" Bar Chart + Task Schedule Calendar */}
                       <div className="lg:col-span-6 space-y-5">
-                        {/* Dark Charcoal Activity Bar Chart Card (Reference #1) */}
                         <div className="rounded-[1.85rem] bg-[#111318] dark:bg-[#141722] text-white p-5 sm:p-6 shadow-xl border border-white/5">
                           <div className="flex items-center justify-between mb-4">
                             <div>
@@ -1100,14 +1236,12 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
                                   <div
                                     className="w-2 rounded-full bg-white/85 transition-all duration-500"
                                     style={{ height: `${bar.teach}%` }}
-                                    title={`Teaching: ${bar.teach}%`}
                                   />
                                   <div
                                     className={`w-2 rounded-full transition-all duration-500 ${
                                       bar.highlight ? 'bg-teal-400 shadow-[0_0_12px_rgba(45,212,191,0.6)]' : 'bg-teal-400/80'
                                     }`}
                                     style={{ height: `${bar.learn}%` }}
-                                    title={`Learning: ${bar.learn}%`}
                                   />
                                 </div>
                                 <span className="text-[10px] font-semibold text-gray-400">{bar.day}</span>
@@ -1116,7 +1250,6 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
                           </div>
                         </div>
 
-                        {/* Interactive Session Schedule Calendar Card (Reference #1) */}
                         <div className="rounded-[1.85rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-5 sm:p-6 shadow-sm">
                           <div className="flex items-center justify-between mb-4">
                             <div>
@@ -1131,7 +1264,6 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
                               type="button"
                               onClick={() => setActiveTab('bookings')}
                               className="w-8 h-8 rounded-full bg-[#111318] dark:bg-indigo-600 text-white flex items-center justify-center cursor-pointer"
-                              title="Open Bookings"
                             >
                               <ArrowUpRight className="w-4 h-4" />
                             </button>
@@ -1163,7 +1295,7 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
                       </div>
                     </div>
 
-                    {/* Bottom Row: Top Mentors Strip (Reference #4) */}
+                    {/* Featured Peer Mentors Strip */}
                     <div className="rounded-[1.85rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-5 sm:p-6 shadow-sm">
                       <div className="flex items-center justify-between mb-4">
                         <div>
@@ -1224,10 +1356,8 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
                     </div>
                   </div>
 
-                  {/* RIGHT SIDEBAR WIDGETS (4 cols on XL — Reference #1 Right Column) */}
+                  {/* RIGHT SIDEBAR WIDGETS */}
                   <div className="xl:col-span-4 space-y-5">
-                    
-                    {/* Ongoing Skill Tracks with Progress Bars (Reference #1 Top Right) */}
                     <div className="rounded-[1.85rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-5 sm:p-6 space-y-4 shadow-sm">
                       <div className="flex items-center justify-between">
                         <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
@@ -1244,30 +1374,10 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
 
                       <div className="space-y-4">
                         {[
-                          {
-                            title: teachSkills[0]?.name || 'Python Programming',
-                            role: 'Teaching',
-                            pct: 92,
-                            barColor: 'bg-teal-500',
-                          },
-                          {
-                            title: teachSkills[1]?.name || 'App Development',
-                            role: 'Teaching',
-                            pct: 74,
-                            barColor: 'bg-fuchsia-400',
-                          },
-                          {
-                            title: learnSkills[0]?.name || 'UI/UX Design',
-                            role: 'Learning',
-                            pct: 48,
-                            barColor: 'bg-indigo-400',
-                          },
-                          {
-                            title: learnSkills[1]?.name || 'Public Speaking',
-                            role: 'Learning',
-                            pct: 85,
-                            barColor: 'bg-amber-400',
-                          },
+                          { title: teachSkills[0]?.name || 'Python Programming', pct: 92, barColor: 'bg-teal-500' },
+                          { title: teachSkills[1]?.name || 'App Development', pct: 74, barColor: 'bg-fuchsia-400' },
+                          { title: learnSkills[0]?.name || 'UI/UX Design', pct: 48, barColor: 'bg-indigo-400' },
+                          { title: learnSkills[1]?.name || 'Public Speaking', pct: 85, barColor: 'bg-amber-400' },
                         ].map((track, idx) => (
                           <div key={idx} className="flex items-center gap-3.5">
                             <div className="w-10 h-10 rounded-xl bg-[#111318] text-white flex items-center justify-center shrink-0">
@@ -1283,10 +1393,7 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
                                 </span>
                               </div>
                               <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-white/10 overflow-hidden">
-                                <div
-                                  className={`h-full rounded-full ${track.barColor}`}
-                                  style={{ width: `${track.pct}%` }}
-                                />
+                                <div className={`h-full rounded-full ${track.barColor}`} style={{ width: `${track.pct}%` }} />
                               </div>
                             </div>
                           </div>
@@ -1294,7 +1401,6 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
                       </div>
                     </div>
 
-                    {/* Upcoming Sessions (Pastel Banner Cards — Reference #1 Middle Right) */}
                     <div className="space-y-3">
                       <div className="flex items-center justify-between px-1">
                         <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
@@ -1309,99 +1415,68 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
                         </button>
                       </div>
 
-                      <div
-                        onClick={() => setActiveTab('bookings')}
-                        className="rounded-3xl bg-[#d9ebf4] dark:bg-sky-950/55 p-4 flex items-center gap-3.5 cursor-pointer hover:scale-[1.01] transition-transform"
-                      >
-                        <div className="w-11 h-11 rounded-2xl bg-[#111318] text-white flex items-center justify-center shrink-0">
-                          <Play className="w-4 h-4 fill-white" />
-                        </div>
-                        <div className="min-w-0">
-                          <h4 className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
-                            React Hooks Deep Dive
-                          </h4>
-                          <p className="text-xs text-slate-600 dark:text-sky-200/80">
-                            With Aarav Sharma · Today, 6:00 PM
-                          </p>
-                        </div>
-                      </div>
-
-                      <div
-                        onClick={() => setActiveTab('bookings')}
-                        className="rounded-3xl bg-[#e2e3f8] dark:bg-indigo-950/55 p-4 flex items-center gap-3.5 cursor-pointer hover:scale-[1.01] transition-transform"
-                      >
-                        <div className="w-11 h-11 rounded-2xl bg-[#111318] text-white flex items-center justify-center shrink-0">
-                          <Sparkles className="w-4 h-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <h4 className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
-                            Figma Prototyping (48h Trial)
-                          </h4>
-                          <p className="text-xs text-slate-600 dark:text-indigo-200/80">
-                            With Priya Nair · Tomorrow, 7:30 PM
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Dark Quick-Slot Cards (Reference #1 Bottom Right) */}
-                    <div className="space-y-3">
-                      <h2 className="text-base font-extrabold text-slate-900 dark:text-white px-1">
-                        Your Teaching Windows
-                      </h2>
-                      <div className="grid grid-cols-2 gap-3">
+                      {bookings.slice(0, 2).length > 0 ? (
+                        bookings.slice(0, 2).map((bk, idx) => (
+                          <div
+                            key={bk.booking_id}
+                            onClick={() => setActiveTab('bookings')}
+                            className={`rounded-3xl ${
+                              idx === 0 ? 'bg-[#d9ebf4] dark:bg-sky-950/55' : 'bg-[#e2e3f8] dark:bg-indigo-950/55'
+                            } p-4 flex items-center gap-3.5 cursor-pointer hover:scale-[1.01] transition-transform`}
+                          >
+                            <div className="w-11 h-11 rounded-2xl bg-[#111318] text-white flex items-center justify-center shrink-0">
+                              <Play className="w-4 h-4 fill-white" />
+                            </div>
+                            <div className="min-w-0">
+                              <h4 className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                                {bk.listing_title}
+                              </h4>
+                              <p className="text-xs text-slate-600 dark:text-sky-200/80 truncate">
+                                {bk.role === 'TEACHER' ? `Learner: ${bk.learner_name}` : `Mentor: ${bk.teacher_name}`} · {bk.status}
+                              </p>
+                            </div>
+                          </div>
+                        ))
+                      ) : (
                         <div
-                          onClick={() => setActiveTab('profile')}
-                          className="rounded-3xl bg-[#111318] dark:bg-[#141722] text-white p-4 space-y-3 cursor-pointer hover:bg-black transition border border-white/5"
+                          onClick={() => setActiveTab('search')}
+                          className="rounded-3xl bg-[#d9ebf4] dark:bg-sky-950/55 p-4 flex items-center gap-3.5 cursor-pointer"
                         >
-                          <div className="w-9 h-9 rounded-full bg-[#f7f4cf] text-slate-950 flex items-center justify-center">
-                            <Clock className="w-4 h-4" />
+                          <div className="w-11 h-11 rounded-2xl bg-[#111318] text-white flex items-center justify-center shrink-0">
+                            <Sparkles className="w-4 h-4" />
                           </div>
                           <div>
-                            <h4 className="text-xs font-extrabold text-white">Evening Slot</h4>
-                            <p className="text-[10px] text-gray-400 mt-0.5">
-                              {availability[0] ? `${availability[0].start_time} – ${availability[0].end_time}` : 'Mon & Wed · 6–9 PM'}
+                            <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                              No sessions booked yet
+                            </h4>
+                            <p className="text-xs text-slate-600 dark:text-sky-200/80">
+                              Explore mentors or offer a skill to get started →
                             </p>
                           </div>
                         </div>
-
-                        <div
-                          onClick={() => setActiveTab('profile')}
-                          className="rounded-3xl bg-[#111318] dark:bg-[#141722] text-white p-4 space-y-3 cursor-pointer hover:bg-black transition border border-white/5"
-                        >
-                          <div className="w-9 h-9 rounded-full bg-[#f6e3f4] text-slate-950 flex items-center justify-center">
-                            <Calendar className="w-4 h-4" />
-                          </div>
-                          <div>
-                            <h4 className="text-xs font-extrabold text-white">Weekend Jam</h4>
-                            <p className="text-[10px] text-gray-400 mt-0.5">
-                              {availability[1] ? `${availability[1].start_time} – ${availability[1].end_time}` : 'Sat · 11 AM–3 PM'}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
+                      )}
                     </div>
                   </div>
                 </div>
               )}
 
               {/* ======================================================
-                  2. DISCOVER TAB (Pastel Skill Cards + Category Pills)
+                  2. LIVE DISCOVER TAB (Connected to GET /api/listings)
                  ====================================================== */}
               {activeTab === 'search' && (
                 <div className="space-y-6">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-[#141720] rounded-[1.85rem] p-6 border border-slate-200/70 dark:border-white/10">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white dark:bg-[#141720] rounded-[1.85rem] p-6 border border-slate-200/70 dark:border-white/10">
                     <div>
                       <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white">
                         Discover Peer Mentors & Skills
                       </h2>
                       <p className="text-sm text-slate-500 dark:text-gray-400 mt-1">
-                        Book an instant session or test compatibility with an optional 48-hour trial.
+                        Book an instant session or evaluate fit with an optional 48-hour trial.
                       </p>
                     </div>
 
-                    <div className="flex flex-wrap gap-2">
-                      {DISCOVER_CATEGORIES.map((cat) => (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {['All', 'Technology', 'Design', 'Music', 'Languages', 'Other'].map((cat) => (
                         <button
                           key={cat}
                           type="button"
@@ -1415,149 +1490,289 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
                           {cat}
                         </button>
                       ))}
+
+                      <button
+                        type="button"
+                        onClick={() => setTrialOnly(!trialOnly)}
+                        className={`px-4 py-2 rounded-full text-xs font-bold border transition cursor-pointer ${
+                          trialOnly
+                            ? 'bg-teal-400 border-teal-400 text-slate-950'
+                            : 'border-slate-200 dark:border-white/15 text-slate-600 dark:text-gray-300'
+                        }`}
+                      >
+                        48h Trial Only
+                      </button>
                     </div>
                   </div>
 
-                  {listingsLoading && (
-                    <p className="text-sm text-slate-500 dark:text-gray-400">Loading listings…</p>
-                  )}
-                  {listingsError && (
-                    <p className="text-sm text-red-600 dark:text-red-400">{listingsError}</p>
-                  )}
-                  {!listingsLoading && !listingsError && visibleSkills.length === 0 && (
-                    <p className="text-sm text-slate-500 dark:text-gray-400">No listings found.</p>
-                  )}
+                  {loadingListings ? (
+                    <div className="py-16 flex justify-center">
+                      <Loader size={38} />
+                    </div>
+                  ) : (
+                    <div ref={gridRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                      {visibleSkills.map((item, idx) => {
+                        const mentorImg = resolveAvatarSrc(item.provider_avatar);
+                        const cardPastel = CARD_PASTELS[idx % CARD_PASTELS.length];
+                        const isMine = localUserId && item.provider_id === localUserId;
 
-                  <div ref={gridRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                    {visibleSkills.map((item) => {
-                      const mentorImg = resolveAvatarSrc(item.avatar);
-                      return (
-                        <SpotlightCard
-                          key={item.id}
-                          data-tile
-                          className="rounded-[1.85rem]! p-6! bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 flex flex-col justify-between shadow-sm"
-                          theme={isDark ? 'dark' : 'light'}
-                          spotlightColor={isDark ? '#818cf8' : '#6366f1'}
-                          intensity={0.18}
-                        >
-                          <div>
-                            <div className={`${item.bg} rounded-2xl p-4 mb-4 flex items-center justify-between`}>
-                              <span className="text-xs font-extrabold uppercase tracking-wider text-slate-800 dark:text-white">
-                                {item.category}
-                              </span>
-                              {item.trial && (
-                                <span className="px-2.5 py-1 rounded-full bg-[#111318] text-white text-[10px] font-bold">
-                                  48h Trial
+                        return (
+                          <SpotlightCard
+                            key={item.listing_id}
+                            data-tile
+                            className="rounded-[1.85rem]! p-6! bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 flex flex-col justify-between shadow-sm"
+                            theme={isDark ? 'dark' : 'light'}
+                            spotlightColor={isDark ? '#818cf8' : '#6366f1'}
+                            intensity={0.18}
+                          >
+                            <div>
+                              <div className={`${cardPastel} rounded-2xl p-4 mb-4 flex items-center justify-between`}>
+                                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-800 dark:text-white">
+                                  {item.skill_name}
                                 </span>
-                              )}
+                                <div className="flex items-center gap-1.5">
+                                  {isMine && (
+                                    <span className="px-2.5 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-bold">
+                                      Your Listing
+                                    </span>
+                                  )}
+                                  {item.trial_available && (
+                                    <span className="px-2.5 py-0.5 rounded-full bg-[#111318] text-white text-[10px] font-bold">
+                                      48h Trial
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <h3 className="text-lg font-extrabold text-slate-900 dark:text-white mb-1.5 line-clamp-1">
+                                {item.title}
+                              </h3>
+                              <p className="text-xs text-slate-500 dark:text-gray-400 line-clamp-2 mb-4">
+                                {item.description}
+                              </p>
+
+                              <div className="flex items-center gap-2.5 mb-5">
+                                <div className="w-8 h-8 rounded-full bg-indigo-500/10 overflow-hidden shrink-0">
+                                  {mentorImg && <img src={mentorImg} alt={item.provider_name} className="w-full h-full object-contain" />}
+                                </div>
+                                <div className="text-xs min-w-0">
+                                  <p className="font-bold text-slate-800 dark:text-gray-200 truncate">{item.provider_name}</p>
+                                  <p className="text-slate-500 dark:text-gray-400 truncate">
+                                    {item.provider_city || 'Remote'} · ★ {Number(item.teaching_rating || 4.8).toFixed(1)}
+                                  </p>
+                                </div>
+                              </div>
                             </div>
 
-                            <h3 className="text-lg font-extrabold text-slate-900 dark:text-white mb-2">
-                              {item.title}
-                            </h3>
-
-                            <div className="flex items-center gap-2.5 mb-5">
-                              <div className="w-8 h-8 rounded-full bg-indigo-500/10 overflow-hidden">
-                                {mentorImg && <img src={mentorImg} alt={item.mentor} className="w-full h-full object-contain" />}
-                              </div>
-                              <div className="text-xs">
-                                <p className="font-bold text-slate-800 dark:text-gray-200">{item.mentor}</p>
-                                <p className="text-slate-500 dark:text-gray-400">{[item.city, item.rating ? `★ ${item.rating}` : 'New'].filter(Boolean).join(' · ')}</p>
-                              </div>
+                            <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-white/10">
+                              <span className="text-base font-extrabold text-slate-900 dark:text-white">
+                                {Number(item.price) === 0 ? 'Peer Exchange' : `₹${Number(item.price).toFixed(0)}`}
+                                {Number(item.price) > 0 && (
+                                  <span className="text-xs font-normal text-slate-500">
+                                    {formatPricingUnit(item.pricing_type)}
+                                  </span>
+                                )}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedListing(item)}
+                                className="px-4 py-2 rounded-full bg-[#111318] hover:bg-black dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white text-xs font-bold transition cursor-pointer"
+                              >
+                                {isMine ? 'View Listing' : 'Request Session'}
+                              </button>
                             </div>
-                          </div>
-
-                          <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-white/10">
-                            <span className="text-base font-extrabold text-slate-900 dark:text-white">
-                              {item.price === 0 ? 'Peer Exchange' : `₹${item.price}`}
-                              {item.price > 0 && <span className="text-xs font-normal text-slate-500">{item.priceUnit}</span>}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setActiveTab('bookings')}
-                              className="px-4 py-2 rounded-full bg-[#111318] hover:bg-black dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white text-xs font-bold transition cursor-pointer"
-                            >
-                              Request Session
-                            </button>
-                          </div>
-                        </SpotlightCard>
-                      );
-                    })}
-                  </div>
+                          </SpotlightCard>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
 
               {/* ======================================================
-                  3. BOOKINGS KANBAN TAB
+                  3. ROLE-AWARE BOOKINGS & 48H TRIAL KANBAN TAB
                  ====================================================== */}
               {activeTab === 'bookings' && (
                 <div className="space-y-6">
-                  <div className="bg-white dark:bg-[#141720] rounded-[1.85rem] p-6 border border-slate-200/70 dark:border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="bg-white dark:bg-[#141720] rounded-[1.85rem] p-6 border border-slate-200/70 dark:border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
                       <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white">
                         Bookings & 48-Hour Trials
                       </h2>
                       <p className="text-sm text-slate-500 dark:text-gray-400 mt-1">
-                        Click any booking card to advance its lifecycle stage.
+                        Manage sessions where you are learning or mentoring.
                       </p>
                     </div>
-                    <span className="text-xs font-bold px-3.5 py-2 rounded-full bg-teal-500/15 text-teal-700 dark:text-teal-300 w-fit">
-                      Offline UPI / Cash Settlement Enabled
-                    </span>
-                  </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-                    {BOOKING_COLUMNS.map((name, ci) => {
-                      const items = bookings.filter((b) => b.col === ci);
-                      return (
-                        <div
-                          key={name}
-                          className="rounded-[1.85rem] bg-white/80 dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-4 space-y-3"
+                    <div className="flex items-center gap-2 bg-[#f4f4f1] dark:bg-white/5 p-1 rounded-full">
+                      {[
+                        { id: 'ALL', label: 'All Sessions' },
+                        { id: 'LEARNER', label: 'Learning' },
+                        { id: 'TEACHER', label: 'Teaching' },
+                      ].map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setBookingRoleFilter(f.id)}
+                          className={`px-4 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
+                            bookingRoleFilter === f.id
+                              ? 'bg-[#111318] text-white dark:bg-indigo-600'
+                              : 'text-slate-600 dark:text-gray-400'
+                          }`}
                         >
-                          <div className="flex items-center justify-between px-2 pt-1 text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-gray-400">
-                            <span>{name}</span>
-                            <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-white">
-                              {items.length}
-                            </span>
-                          </div>
-
-                          <div className="space-y-3 min-h-[10rem]">
-                            {items.map((b) => (
-                              <motion.button
-                                layout
-                                layoutId={`booking-${b.id}`}
-                                transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-                                key={b.id}
-                                onClick={() => advanceBooking(b.id)}
-                                className="w-full text-left bg-[#f8f8f6] dark:bg-white/[0.04] p-4 rounded-2xl border border-slate-200/70 dark:border-white/10 hover:border-indigo-400 transition cursor-pointer space-y-2.5"
-                              >
-                                <div className="flex items-center justify-between">
-                                  <span className="text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-300">
-                                    {b.category}
-                                  </span>
-                                  {b.trial && (
-                                    <span className="text-[10px] font-bold text-teal-600 dark:text-teal-400">
-                                      48h Trial
-                                    </span>
-                                  )}
-                                </div>
-                                <h3 className="font-extrabold text-base text-slate-900 dark:text-white">
-                                  {b.skill}
-                                </h3>
-                                <p className="text-xs text-slate-500 dark:text-gray-400">
-                                  with <span className="font-semibold text-slate-700 dark:text-gray-200">{b.who}</span>
-                                </p>
-                                <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-white/10 text-xs font-bold">
-                                  <span className="text-slate-900 dark:text-white">{b.price}</span>
-                                  <span className="text-slate-400">{b.time}</span>
-                                </div>
-                              </motion.button>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })}
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
+
+                  {isGuest ? (
+                    <div className="rounded-[2rem] bg-white dark:bg-[#141720] p-12 text-center space-y-4">
+                      <p className="text-base font-bold">Sign in to view and manage your live bookings and 48-hour trials.</p>
+                      <button
+                        type="button"
+                        onClick={onNavigateLogin}
+                        className="px-7 py-3 rounded-full bg-[#111318] dark:bg-indigo-600 text-white text-sm font-bold cursor-pointer"
+                      >
+                        Sign In
+                      </button>
+                    </div>
+                  ) : loadingBookings ? (
+                    <div className="py-16 flex justify-center">
+                      <Loader size={38} />
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                      {BOOKING_COLUMNS.map((name, ci) => {
+                        const items = filteredBookings.filter((b) => mapStatusToCol(b.status) === ci);
+                        return (
+                          <div
+                            key={name}
+                            className="rounded-[1.85rem] bg-white/80 dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-4 space-y-3"
+                          >
+                            <div className="flex items-center justify-between px-2 pt-1 text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-gray-400">
+                              <span>{name}</span>
+                              <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-white">
+                                {items.length}
+                              </span>
+                            </div>
+
+                            <div className="space-y-3 min-h-[12rem]">
+                              {items.length === 0 ? (
+                                <p className="text-xs text-slate-400 text-center py-8">No items</p>
+                              ) : (
+                                items.map((b) => {
+                                  const isTeacher = b.role === 'TEACHER';
+                                  const peerName = isTeacher ? b.learner_name : b.teacher_name;
+                                  const busy = updatingBookingId === b.booking_id;
+
+                                  return (
+                                    <motion.div
+                                      layout
+                                      layoutId={`booking-${b.booking_id}`}
+                                      key={b.booking_id}
+                                      className="w-full text-left bg-[#f8f8f6] dark:bg-white/[0.04] p-4 rounded-2xl border border-slate-200/70 dark:border-white/10 space-y-3"
+                                    >
+                                      <div className="flex items-center justify-between gap-1">
+                                        <span
+                                          className={`text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full ${
+                                            isTeacher
+                                              ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
+                                              : 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                                          }`}
+                                        >
+                                          {isTeacher ? 'Teaching' : 'Learning'}
+                                        </span>
+                                        {b.booking_type === 'TRIAL' && (
+                                          <span className="text-[10px] font-extrabold text-teal-600 dark:text-teal-400">
+                                            {b.status === 'TRIAL_ACTIVE'
+                                              ? formatTrialCountdown(b.trial_end)
+                                              : '48h Trial'}
+                                          </span>
+                                        )}
+                                      </div>
+
+                                      <div>
+                                        <h3 className="font-extrabold text-sm text-slate-900 dark:text-white line-clamp-1">
+                                          {b.listing_title}
+                                        </h3>
+                                        <p className="text-xs text-slate-500 dark:text-gray-400 mt-0.5">
+                                          with <span className="font-semibold text-slate-700 dark:text-gray-200">{peerName}</span>
+                                        </p>
+                                      </div>
+
+                                      <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-white/10 text-xs font-bold">
+                                        <span className="text-slate-900 dark:text-white">
+                                          {Number(b.expected_amount) === 0
+                                            ? 'Free Swap'
+                                            : `₹${Number(b.expected_amount).toFixed(0)}`}
+                                        </span>
+                                        <span className="text-slate-400">{b.skill_name}</span>
+                                      </div>
+
+                                      {/* Role-Based Action Buttons */}
+                                      {b.status === 'REQUESTED' && isTeacher && (
+                                        <div className="grid grid-cols-2 gap-2 pt-1">
+                                          <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => handleBookingAction(b.booking_id, 'ACCEPT')}
+                                            className="py-1.5 rounded-xl bg-teal-400 hover:bg-teal-300 text-slate-950 text-xs font-extrabold cursor-pointer"
+                                          >
+                                            Accept
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => handleBookingAction(b.booking_id, 'REJECT')}
+                                            className="py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-300 text-xs font-bold cursor-pointer"
+                                          >
+                                            Decline
+                                          </button>
+                                        </div>
+                                      )}
+
+                                      {b.status === 'TRIAL_ACTIVE' && (
+                                        <div className="grid grid-cols-2 gap-2 pt-1">
+                                          <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => handleBookingAction(b.booking_id, 'CONTINUE_TRIAL')}
+                                            className="py-1.5 rounded-xl bg-[#111318] dark:bg-indigo-600 text-white text-xs font-bold cursor-pointer"
+                                          >
+                                            Continue
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => handleBookingAction(b.booking_id, 'CANCEL')}
+                                            className="py-1.5 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-300 text-xs font-bold cursor-pointer"
+                                          >
+                                            Cancel Trial
+                                          </button>
+                                        </div>
+                                      )}
+
+                                      {(b.status === 'ACCEPTED' || b.status === 'ACTIVE') && (
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() => handleBookingAction(b.booking_id, 'COMPLETE')}
+                                          className="w-full py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+                                        >
+                                          Mark Completed
+                                        </button>
+                                      )}
+                                    </motion.div>
+                                  );
+                                })
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1575,6 +1790,34 @@ const MainApp = ({ user, avatarId, onAvatarUpdated, onLogout, onNavigateLogin })
           </AnimatePresence>
         </main>
       </div>
+
+      {/* Create Service Listing Modal */}
+      <CreateListingModal
+        isOpen={createListingOpen}
+        onClose={() => setCreateListingOpen(false)}
+        user={user}
+        teachSkills={teachSkills}
+        onRequireSignIn={onNavigateLogin}
+        onListingCreated={() => {
+          fetchListings();
+          showToast('Service listing published to Discover!');
+          setActiveTab('search');
+        }}
+      />
+
+      {/* Listing Detail & Booking Request Modal */}
+      <ListingBookingModal
+        listing={selectedListing}
+        onClose={() => setSelectedListing(null)}
+        user={user}
+        localUserId={localUserId}
+        onRequireSignIn={onNavigateLogin}
+        onBookingCreated={() => {
+          fetchBookings();
+          showToast('Booking request sent!');
+          setActiveTab('bookings');
+        }}
+      />
 
       {/* Mobile Floating Dark Pill Navigation */}
       <div className="md:hidden fixed bottom-4 left-1/2 -translate-x-1/2 w-[92%] max-w-sm bg-[#111318] text-white rounded-full shadow-2xl border border-white/10 flex justify-around py-2 px-3 z-50">
@@ -1611,6 +1854,7 @@ export default function App() {
     return 'landing';
   });
   const [user, setUser] = useState(null);
+  const [localUserId, setLocalUserId] = useState(null);
   const [avatarId, setAvatarId] = useState(null);
   const [isInitializing, setIsInitializing] = useState(true);
 
@@ -1645,6 +1889,9 @@ export default function App() {
 
           if (res.ok) {
             const data = await res.json();
+            if (data?.user?.id) {
+              setLocalUserId(data.user.id);
+            }
             if (data?.user?.profile?.profile_image_url) {
               setAvatarId(data.user.profile.profile_image_url);
             }
@@ -1670,6 +1917,7 @@ export default function App() {
         }
       } else {
         setUser(null);
+        setLocalUserId(null);
         setAvatarId(null);
         setRoute((currentRoute) => {
           if (currentRoute === 'home' || currentRoute === 'onboarding') return 'landing';
@@ -1684,6 +1932,7 @@ export default function App() {
 
   const handleGuestLogin = () => {
     setUser({ isGuest: true, name: 'Guest' });
+    setLocalUserId(null);
     setRoute('home');
     if (window.location.pathname.includes('login')) {
         window.history.pushState({}, '', '/');
@@ -1702,6 +1951,7 @@ export default function App() {
       catch (error) { console.error("Error signing out", error); }
     }
     setUser(null);
+    setLocalUserId(null);
     setAvatarId(null);
     setRoute('landing');
   };
@@ -1749,6 +1999,7 @@ export default function App() {
       {route === 'home' && (
         <MainApp
           user={user}
+          localUserId={localUserId}
           avatarId={avatarId}
           onAvatarUpdated={setAvatarId}
           onLogout={handleLogout}
