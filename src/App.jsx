@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Home, Search, Calendar, User, ArrowRight, BookOpen,
   LogOut, Lock, X, Check, ArrowLeft, Briefcase, GraduationCap,
-  ChevronLeft, Plus, Sparkles, Bell, MessageSquare, Clock,
-  Star, ArrowUpRight, Flame, CheckCircle2, Compass, Layers,
+  ChevronLeft, Plus, Sparkles, Bell, Clock,
+  ArrowUpRight, Flame, CheckCircle2, Compass, Layers,
   SlidersHorizontal, Play
 } from 'lucide-react';
 import { initializeApp } from 'firebase/app';
@@ -51,8 +51,7 @@ try {
 
 const BACKEND_URL = import.meta.env.VITE_API_URL || "http://localhost:10000";
 
-// Helper to prevent Render cold-starts or unreachable backends from hanging the UI
-const fetchWithTimeout = async (url, options = {}, timeoutMs = 4500) => {
+const fetchWithTimeout = async (url, options = {}, timeoutMs = 5000) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -280,7 +279,7 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
   useEffect(() => {
     const fetchSkills = async () => {
       try {
-        const res = await fetch(`${BACKEND_URL}/api/skills`);
+        const res = await fetchWithTimeout(`${BACKEND_URL}/api/skills`, {}, 5000);
         if (res.ok) {
           const data = await res.json();
           setAvailableSkills(data.skills || []);
@@ -730,7 +729,7 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
   const fetchListings = async () => {
     setLoadingListings(true);
     try {
-      const res = await fetch(`${BACKEND_URL}/api/listings`);
+      const res = await fetchWithTimeout(`${BACKEND_URL}/api/listings`, {}, 5000);
       if (res.ok) {
         const data = await res.json();
         setListings(data.listings || []);
@@ -751,9 +750,9 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
     setLoadingBookings(true);
     try {
       const token = await user.getIdToken();
-      const res = await fetch(`${BACKEND_URL}/api/bookings`, {
+      const res = await fetchWithTimeout(`${BACKEND_URL}/api/bookings`, {
         headers: { Authorization: `Bearer ${token}` },
-      });
+      }, 5000);
       if (res.ok) {
         const data = await res.json();
         setBookings(data.bookings || []);
@@ -775,9 +774,9 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
     (async () => {
       try {
         const token = await user.getIdToken();
-        const res = await fetch(`${BACKEND_URL}/api/profile/me`, {
+        const res = await fetchWithTimeout(`${BACKEND_URL}/api/profile/me`, {
           headers: { Authorization: `Bearer ${token}` },
-        });
+        }, 5000);
         if (res.ok && !cancelled) {
           const data = await res.json();
           setLiveOverview(data);
@@ -865,13 +864,12 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
   const availability = liveOverview?.availability || [];
   const suggestedPeers = liveOverview?.suggestedPeers || [];
 
-  // Map DB booking status into the 4 Kanban columns
   const mapStatusToCol = (status) => {
     if (status === 'REQUESTED') return 0;
     if (status === 'ACCEPTED' || status === 'ACTIVE') return 1;
     if (status === 'TRIAL_ACTIVE') return 2;
     if (status === 'COMPLETED') return 3;
-    return -1; // REJECTED / CANCELLED hidden from active board
+    return -1;
   };
 
   const filteredBookings = useMemo(() => {
@@ -1006,7 +1004,6 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
           </div>
 
           <div className="flex items-center gap-2.5 sm:gap-3 ml-auto">
-            {/* Offer a Skill CTA Button */}
             <button
               type="button"
               onClick={() => setCreateListingOpen(true)}
@@ -1084,7 +1081,6 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
                 <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
                   <div className="xl:col-span-8 space-y-5">
                     
-                    {/* Top Row: 3 Pastel KPI Stat Cards */}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <div
                         onClick={() => setActiveTab('bookings')}
@@ -1138,7 +1134,6 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
                       </div>
                     </div>
 
-                    {/* Middle Bento Row */}
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                       <div className="lg:col-span-6 rounded-[1.85rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-5 sm:p-6 space-y-5 shadow-sm">
                         <div className="flex items-center justify-between">
@@ -1183,7 +1178,6 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
                           })}
                         </div>
 
-                        {/* Live Top 2 Listings Preview */}
                         <div className="space-y-3">
                           {activeCatalog.slice(0, 2).map((item, idx) => (
                             <div
@@ -1295,7 +1289,6 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
                       </div>
                     </div>
 
-                    {/* Featured Peer Mentors Strip */}
                     <div className="rounded-[1.85rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-5 sm:p-6 shadow-sm">
                       <div className="flex items-center justify-between mb-4">
                         <div>
@@ -1881,10 +1874,14 @@ export default function App() {
         setUser(currentUser);
         try {
           const idToken = await currentUser.getIdToken();
-          const res = await fetch(`${BACKEND_URL}/api/me`, { headers: { 'Authorization': `Bearer ${idToken}` } });
-          
+          const res = await fetchWithTimeout(
+            `${BACKEND_URL}/api/me`,
+            { headers: { Authorization: `Bearer ${idToken}` } },
+            5000
+          );
+
           if (window.location.pathname.includes('login')) {
-             window.history.pushState({}, '', '/');
+            window.history.pushState({}, '', '/');
           }
 
           if (res.ok) {
@@ -1904,7 +1901,7 @@ export default function App() {
             const creationTime = new Date(currentUser.metadata?.creationTime || 0).getTime();
             const lastSignInTime = new Date(currentUser.metadata?.lastSignInTime || 0).getTime();
             const isNewUser = Math.abs(creationTime - lastSignInTime) < 5000;
-            
+
             setRoute(isNewUser ? 'onboarding' : 'home');
           }
         } catch (e) {
@@ -1912,8 +1909,8 @@ export default function App() {
           const creationTime = new Date(currentUser.metadata?.creationTime || 0).getTime();
           const lastSignInTime = new Date(currentUser.metadata?.lastSignInTime || 0).getTime();
           const isNewUser = Math.abs(creationTime - lastSignInTime) < 5000;
-          
-          setRoute(isNewUser ? 'onboarding' : 'home'); 
+
+          setRoute(isNewUser ? 'onboarding' : 'home');
         }
       } else {
         setUser(null);
@@ -1928,7 +1925,7 @@ export default function App() {
     });
 
     return () => unsubscribe();
-  }, []); 
+  }, []);
 
   const handleGuestLogin = () => {
     setUser({ isGuest: true, name: 'Guest' });
