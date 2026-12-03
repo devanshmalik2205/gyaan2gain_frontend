@@ -22,6 +22,7 @@ import ProfileTab from './components/ProfileTab.jsx';
 import {
   CreateListingModal,
   ListingBookingModal,
+  PostSessionSettlementModal,
   formatPricingUnit,
 } from './components/MarketplaceModals.jsx';
 import { PROFILE_AVATARS, resolveAvatarSrc } from './utils/profileAvatars.js';
@@ -690,6 +691,20 @@ function formatTrialCountdown(trialEnd) {
   return `${hrs}h ${mins}m left`;
 }
 
+function formatLiveSessionTimer(endTime, nowMs) {
+  if (!endTime) return 'Session Live';
+  const diffMs = new Date(endTime).getTime() - nowMs;
+  if (diffMs <= 0) return '00:00 · Ended';
+  const totalSec = Math.floor(diffMs / 1000);
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  if (hrs > 0) {
+    return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
 // ==========================================
 // REHAULED MAIN APPLICATION SHELL & HOME
 // ==========================================
@@ -706,11 +721,18 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
   const [createListingOpen, setCreateListingOpen] = useState(false);
   const [selectedListing, setSelectedListing] = useState(null);
 
-  // Live Role-Aware Bookings State
+  // Live Role-Aware Bookings & Settlement State
   const [bookings, setBookings] = useState([]);
   const [loadingBookings, setLoadingBookings] = useState(false);
   const [bookingRoleFilter, setBookingRoleFilter] = useState('ALL'); // 'ALL' | 'LEARNER' | 'TEACHER'
   const [updatingBookingId, setUpdatingBookingId] = useState(null);
+  const [settlementModal, setSettlementModal] = useState({ booking: null, step: 'payment' });
+
+  // Live 1-Second Clock & Notifications State
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [notifications, setNotifications] = useState([]);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const autoCompletedRef = useRef(new Set());
 
   const [selectedDay, setSelectedDay] = useState(16);
   const [liveOverview, setLiveOverview] = useState(null);
@@ -722,7 +744,44 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
 
   const showToast = (msg) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(''), 3500);
+    setTimeout(() => setToastMsg(''), 4000);
+  };
+
+  // 1-second live tick for active sessions & 48h trials
+  useEffect(() => {
+    const interval = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Fetch In-App Notifications
+  const fetchNotifications = async () => {
+    if (isGuest || !user) return;
+    try {
+      const token = await user.getIdToken();
+      const res = await fetchWithTimeout(`${BACKEND_URL}/api/notifications`, {
+        headers: { Authorization: `Bearer ${token}` },
+      }, 5000);
+      if (res.ok) {
+        const data = await res.json();
+        setNotifications(data.notifications || []);
+      }
+    } catch (err) {
+      console.warn('Notifications fetch skipped:', err);
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    if (isGuest || !user) return;
+    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    try {
+      const token = await user.getIdToken();
+      await fetch(`${BACKEND_URL}/api/notifications/read-all`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    } catch (err) {
+      console.warn('Mark read failed:', err);
+    }
   };
 
   // 1. Fetch Live Service Listings from Neon PostgreSQL
@@ -764,12 +823,13 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
     }
   };
 
-  // 3. Fetch Profile Overview + Initial Listings & Bookings
+  // 3. Fetch Profile Overview + Initial Listings, Bookings & Notifications
   useEffect(() => {
     fetchListings();
     if (isGuest || !user) return;
 
     fetchBookings();
+    fetchNotifications();
     let cancelled = false;
     (async () => {
       try {
@@ -792,7 +852,7 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
   }, [user, isGuest]);
 
   // Role-aware booking lifecycle transition handler
-  const handleBookingAction = async (bookingId, action) => {
+  const handleBookingAction = async (bookingId, action, extraBody = {}) => {
     if (isGuest || !user) return;
     setUpdatingBookingId(bookingId);
     try {
@@ -803,20 +863,47 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify({ action, ...extraBody }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
         throw new Error(data.message || 'Action failed');
       }
-      await fetchBookings();
-      showToast(`Booking updated (${action.replace('_', ' ')})`);
+      await Promise.all([fetchBookings(), fetchNotifications()]);
+
+      if (action === 'COMPLETE') {
+        const target = bookings.find((b) => b.booking_id === bookingId);
+        if (target) {
+          setSettlementModal({
+            booking: { ...target, status: 'COMPLETED' },
+            step: 'payment',
+          });
+        }
+      } else {
+        showToast(`Booking updated (${action.replace('_', ' ')})`);
+      }
     } catch (err) {
       showToast(err.message);
     } finally {
       setUpdatingBookingId(null);
     }
   };
+
+  // Detect when any active session's live timer finishes on either Mentor or Learner side
+  useEffect(() => {
+    if (isGuest || !user || bookings.length === 0) return;
+    for (const bk of bookings) {
+      if (
+        (bk.status === 'ACTIVE' || bk.status === 'ACCEPTED') &&
+        bk.end_time &&
+        new Date(bk.end_time).getTime() <= nowMs &&
+        !autoCompletedRef.current.has(bk.booking_id)
+      ) {
+        autoCompletedRef.current.add(bk.booking_id);
+        handleBookingAction(bk.booking_id, 'COMPLETE');
+      }
+    }
+  }, [nowMs, bookings, isGuest, user]);
 
   const activeCatalog = listings.length > 0 ? listings : FALLBACK_LISTINGS;
 
@@ -861,7 +948,6 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
 
   const teachSkills = liveOverview?.teachSkills || [];
   const learnSkills = liveOverview?.learnSkills || [];
-  const availability = liveOverview?.availability || [];
   const suggestedPeers = liveOverview?.suggestedPeers || [];
 
   const mapStatusToCol = (status) => {
@@ -898,7 +984,6 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
 
   return (
     <div className="min-h-screen w-full bg-[#f4f4f1] dark:bg-[#090a0f] text-slate-900 dark:text-white font-sans transition-colors duration-300 flex p-2 sm:p-4 md:p-5 gap-4 md:gap-6 pb-24 md:pb-5">
-      
       {/* Toast Notification Banner */}
       <AnimatePresence>
         {toastMsg && (
@@ -1031,17 +1116,123 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
               <ThemeToggle />
             </div>
 
-            <button
-              type="button"
-              onClick={() => setActiveTab('bookings')}
-              className="relative w-10 h-10 rounded-full bg-white dark:bg-[#141720] border border-slate-200/80 dark:border-white/10 flex items-center justify-center text-slate-700 dark:text-gray-200 hover:bg-slate-50 transition shadow-sm cursor-pointer"
-              title="Bookings & Trials"
-            >
-              <Bell className="w-4 h-4" />
-              {activeCount > 0 && (
-                <span className="w-2.5 h-2.5 rounded-full bg-teal-500 absolute top-2 right-2" />
-              )}
-            </button>
+            {/* Notification Bell + Role-Specific Settlement Alerts Popover */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setNotifOpen(!notifOpen);
+                  if (!notifOpen) fetchNotifications();
+                }}
+                className="relative w-10 h-10 rounded-full bg-white dark:bg-[#141720] border border-slate-200/80 dark:border-white/10 flex items-center justify-center text-slate-700 dark:text-gray-200 hover:bg-slate-50 transition shadow-sm cursor-pointer"
+                title="Notifications & Session Alerts"
+              >
+                <Bell className="w-4 h-4" />
+                {(notifications.some((n) => !n.is_read) ||
+                  bookings.some(
+                    (b) => b.status === 'COMPLETED' && (b.payment_status !== 'CONFIRMED' || !b.has_reviewed)
+                  )) && (
+                  <span className="w-2.5 h-2.5 rounded-full bg-rose-500 absolute top-2 right-2 animate-pulse" />
+                )}
+              </button>
+
+              <AnimatePresence>
+                {notifOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 8, scale: 0.96 }}
+                    className="absolute right-0 mt-2 w-80 sm:w-96 rounded-3xl bg-white dark:bg-[#141720] border border-slate-200 dark:border-white/15 shadow-2xl p-4 z-50 space-y-3"
+                  >
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-sm font-extrabold text-slate-950 dark:text-white">
+                        Notifications & Alerts
+                      </span>
+                      {notifications.some((n) => !n.is_read) && (
+                        <button
+                          type="button"
+                          onClick={handleMarkAllRead}
+                          className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                        >
+                          Mark all read
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Pending Role-Specific Payment & Rating Action Cards */}
+                    {bookings
+                      .filter(
+                        (b) =>
+                          b.status === 'COMPLETED' &&
+                          (b.payment_status !== 'CONFIRMED' || !b.has_reviewed)
+                      )
+                      .map((bk) => {
+                        const isTeacher = bk.role === 'TEACHER';
+                        return (
+                          <div
+                            key={`pending-${bk.booking_id}`}
+                            className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 space-y-2"
+                          >
+                            <p className="text-xs font-extrabold text-amber-800 dark:text-amber-200">
+                              {isTeacher
+                                ? `Session Ended · Confirm Payment & Rate Learner (${bk.learner_name})`
+                                : `Session Ended · Log Payment & Rate Mentor (${bk.teacher_name})`}
+                            </p>
+                            <div className="flex gap-2">
+                              {bk.payment_status !== 'CONFIRMED' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setNotifOpen(false);
+                                    setSettlementModal({ booking: bk, step: 'payment' });
+                                  }}
+                                  className="px-3 py-1 rounded-full bg-teal-400 text-slate-950 text-[11px] font-extrabold cursor-pointer"
+                                >
+                                  {isTeacher ? 'Confirm Receipt' : 'Log Payment'}
+                                </button>
+                              )}
+                              {!bk.has_reviewed && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setNotifOpen(false);
+                                    setSettlementModal({ booking: bk, step: 'review' });
+                                  }}
+                                  className="px-3 py-1 rounded-full bg-[#111318] dark:bg-indigo-600 text-white text-[11px] font-bold cursor-pointer"
+                                >
+                                  Rate {isTeacher ? 'Learner' : 'Mentor'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                    <div className="max-h-60 overflow-y-auto space-y-2">
+                      {notifications.length === 0 ? (
+                        <p className="text-xs text-slate-400 text-center py-6">
+                          No recent notifications.
+                        </p>
+                      ) : (
+                        notifications.map((n) => (
+                          <div
+                            key={n.notification_id}
+                            className={`p-3 rounded-2xl text-xs border ${
+                              n.is_read
+                                ? 'bg-[#f8f8f6] dark:bg-white/[0.02] border-transparent opacity-75'
+                                : 'bg-indigo-500/10 border-indigo-500/20'
+                            }`}
+                          >
+                            <p className="font-extrabold text-slate-900 dark:text-white">{n.title}</p>
+                            <p className="text-slate-600 dark:text-gray-300 mt-0.5">{n.message}</p>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
 
             <button
               type="button"
@@ -1658,6 +1849,7 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
                                   const isTeacher = b.role === 'TEACHER';
                                   const peerName = isTeacher ? b.learner_name : b.teacher_name;
                                   const busy = updatingBookingId === b.booking_id;
+                                  const isPaymentDone = b.payment_status === 'CONFIRMED';
 
                                   return (
                                     <motion.div
@@ -1676,11 +1868,17 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
                                         >
                                           {isTeacher ? 'Teaching' : 'Learning'}
                                         </span>
-                                        {b.booking_type === 'TRIAL' && (
+
+                                        {b.booking_type === 'TRIAL' && b.status === 'TRIAL_ACTIVE' && (
                                           <span className="text-[10px] font-extrabold text-teal-600 dark:text-teal-400">
-                                            {b.status === 'TRIAL_ACTIVE'
-                                              ? formatTrialCountdown(b.trial_end)
-                                              : '48h Trial'}
+                                            {formatTrialCountdown(b.trial_end)}
+                                          </span>
+                                        )}
+
+                                        {(b.status === 'ACCEPTED' || b.status === 'ACTIVE') && (
+                                          <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                                            <Clock className="w-3 h-3 animate-spin" />
+                                            {formatLiveSessionTimer(b.end_time, nowMs)}
                                           </span>
                                         )}
                                       </div>
@@ -1709,10 +1907,10 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
                                           <button
                                             type="button"
                                             disabled={busy}
-                                            onClick={() => handleBookingAction(b.booking_id, 'ACCEPT')}
+                                            onClick={() => handleBookingAction(b.booking_id, 'ACCEPT', { duration_minutes: 60 })}
                                             className="py-1.5 rounded-xl bg-teal-400 hover:bg-teal-300 text-slate-950 text-xs font-extrabold cursor-pointer"
                                           >
-                                            Accept
+                                            Accept & Start
                                           </button>
                                           <button
                                             type="button"
@@ -1730,7 +1928,7 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
                                           <button
                                             type="button"
                                             disabled={busy}
-                                            onClick={() => handleBookingAction(b.booking_id, 'CONTINUE_TRIAL')}
+                                            onClick={() => handleBookingAction(b.booking_id, 'CONTINUE_TRIAL', { duration_minutes: 60 })}
                                             className="py-1.5 rounded-xl bg-[#111318] dark:bg-indigo-600 text-white text-xs font-bold cursor-pointer"
                                           >
                                             Continue
@@ -1753,8 +1951,41 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
                                           onClick={() => handleBookingAction(b.booking_id, 'COMPLETE')}
                                           className="w-full py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
                                         >
-                                          Mark Completed
+                                          End Session & Settle
                                         </button>
+                                      )}
+
+                                      {/* Stage 3: Role-Specific Post-Session Payment & Dual-Rating Actions */}
+                                      {b.status === 'COMPLETED' && (
+                                        <div className="space-y-1.5 pt-1">
+                                          {!isPaymentDone ? (
+                                            <button
+                                              type="button"
+                                              onClick={() => setSettlementModal({ booking: b, step: 'payment' })}
+                                              className="w-full py-1.5 rounded-xl bg-teal-400 hover:bg-teal-300 text-slate-950 text-xs font-extrabold cursor-pointer"
+                                            >
+                                              {isTeacher ? 'Confirm Payment Received' : 'Log & Confirm Payment'}
+                                            </button>
+                                          ) : (
+                                            <div className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center justify-between px-1">
+                                              <span>✓ Paid ₹{Number(b.actual_amount || 0).toFixed(0)} ({b.payment_method})</span>
+                                            </div>
+                                          )}
+
+                                          {!b.has_reviewed ? (
+                                            <button
+                                              type="button"
+                                              onClick={() => setSettlementModal({ booking: b, step: 'review' })}
+                                              className="w-full py-1.5 rounded-xl bg-[#111318] dark:bg-indigo-600 text-white text-xs font-bold cursor-pointer"
+                                            >
+                                              {isTeacher ? `Rate Learner (${b.learner_name})` : `Rate Mentor (${b.teacher_name})`}
+                                            </button>
+                                          ) : (
+                                            <p className="text-[11px] font-semibold text-slate-400 px-1">
+                                              ✓ Review submitted
+                                            </p>
+                                          )}
+                                        </div>
                                       )}
                                     </motion.div>
                                   );
@@ -1807,8 +2038,22 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
         onRequireSignIn={onNavigateLogin}
         onBookingCreated={() => {
           fetchBookings();
+          fetchNotifications();
           showToast('Booking request sent!');
           setActiveTab('bookings');
+        }}
+      />
+
+      {/* Stage 3: Post-Session Offline Payment & Two-Way Rating Modal */}
+      <PostSessionSettlementModal
+        booking={settlementModal.booking}
+        initialStep={settlementModal.step}
+        onClose={() => setSettlementModal({ booking: null, step: 'payment' })}
+        user={user}
+        onCompleted={(msg) => {
+          fetchBookings();
+          fetchNotifications();
+          showToast(msg);
         }}
       />
 

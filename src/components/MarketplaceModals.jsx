@@ -281,7 +281,7 @@ export function CreateListingModal({
 
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400 mb-1.5 ml-2">
-                    Amount in ₹ (0 = Free Swap)
+                    Amount in â‚¹ (0 = Free Swap)
                   </label>
                   <input
                     type="number"
@@ -533,7 +533,7 @@ export function ListingBookingModal({
                       <span>
                         {Number(listing.price) === 0
                           ? 'Free'
-                          : `₹${Number(listing.price).toFixed(0)}${formatPricingUnit(listing.pricing_type)}`}
+                          : `?${Number(listing.price).toFixed(0)}${formatPricingUnit(listing.pricing_type)}`}
                       </span>
                     </div>
                     <p className="text-xs text-slate-500 dark:text-gray-400 mt-1">
@@ -614,6 +614,313 @@ export function ListingBookingModal({
                 </button>
               </div>
             </form>
+          )}
+        </motion.div>
+      </motion.div>
+    </AnimatePresence>
+  );
+}
+
+// ==========================================
+// 3. POST-SESSION PAYMENT & TWO-WAY RATING MODAL (STAGE 3)
+// ==========================================
+export function PostSessionSettlementModal({
+  booking,
+  initialStep = 'payment', // 'payment' | 'review'
+  onClose,
+  user,
+  onCompleted,
+}) {
+  const [step, setStep] = useState(initialStep);
+  const [actualAmount, setActualAmount] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('UPI');
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (booking) {
+      setActualAmount(String(Number(booking.expected_amount || 0)));
+      setPaymentMethod(booking.payment_method || 'UPI');
+      setRating(5);
+      setComment('');
+      setError('');
+      // Jump straight to review if payment is already confirmed or if initialStep === 'review'
+      if (initialStep === 'review' || booking.payment_status === 'CONFIRMED') {
+        setStep('review');
+      } else {
+        setStep('payment');
+      }
+    }
+  }, [booking, initialStep]);
+
+  if (!booking) return null;
+
+  const isTeacher = booking.role === 'TEACHER';
+  const peerName = isTeacher ? booking.learner_name : booking.teacher_name;
+  const peerAvatar = resolveAvatarSrc(isTeacher ? booking.learner_avatar : booking.teacher_avatar);
+  const isPaymentConfirmed = booking.payment_status === 'CONFIRMED';
+
+  const handleConfirmPayment = async (e) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setError('');
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch(`${BACKEND_URL}/api/bookings/${booking.booking_id}/payment`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          actual_amount: Number(actualAmount || 0),
+          payment_method: paymentMethod,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to record payment');
+      }
+      onCompleted?.('Offline payment recorded!');
+      if (!booking.has_reviewed) {
+        setStep('review');
+      } else {
+        onClose();
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSubmitReview = async (e) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setError('');
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch(`${BACKEND_URL}/api/bookings/${booking.booking_id}/review`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ rating, comment }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to submit review');
+      }
+      onCompleted?.(`Thank you! Your ${rating}â˜… review has been published.`);
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <AnimatePresence>
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+        onClick={onClose}
+      >
+        <motion.div
+          initial={{ scale: 0.94, opacity: 0, y: 16 }}
+          animate={{ scale: 1, opacity: 1, y: 0 }}
+          exit={{ scale: 0.94, opacity: 0, y: 16 }}
+          onClick={(e) => e.stopPropagation()}
+          className="w-full max-w-lg rounded-[2rem] bg-white dark:bg-[#141720] border border-slate-200 dark:border-white/10 p-6 sm:p-8 shadow-2xl space-y-5"
+        >
+          {/* Header */}
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-[#d9ebf4] dark:bg-indigo-500/20 p-1 overflow-hidden shrink-0">
+                {peerAvatar && <img src={peerAvatar} alt={peerName} className="w-full h-full object-contain" />}
+              </div>
+              <div>
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-teal-600 dark:text-teal-400">
+                  Session Completed Â· {isTeacher ? 'Mentor Settlement' : 'Learner Settlement'}
+                </span>
+                <h3 className="text-lg font-extrabold text-slate-950 dark:text-white line-clamp-1">
+                  {booking.listing_title}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-gray-400">
+                  with <span className="font-bold text-slate-700 dark:text-gray-200">{peerName}</span>
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-8 h-8 rounded-full bg-slate-100 dark:bg-white/10 flex items-center justify-center text-slate-600 dark:text-gray-300 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Step Switcher Pills */}
+          <div className="grid grid-cols-2 gap-2 p-1 rounded-full bg-[#f4f4f1] dark:bg-white/5">
+            <button
+              type="button"
+              onClick={() => setStep('payment')}
+              className={`py-2 rounded-full text-xs font-extrabold transition cursor-pointer ${
+                step === 'payment'
+                  ? 'bg-[#111318] text-white dark:bg-indigo-600'
+                  : 'text-slate-600 dark:text-gray-400'
+              }`}
+            >
+              1. {isTeacher ? 'Confirm Receipt' : 'Log Payment'} {isPaymentConfirmed ? 'âœ“' : ''}
+            </button>
+            <button
+              type="button"
+              onClick={() => setStep('review')}
+              className={`py-2 rounded-full text-xs font-extrabold transition cursor-pointer ${
+                step === 'review'
+                  ? 'bg-[#111318] text-white dark:bg-indigo-600'
+                  : 'text-slate-600 dark:text-gray-400'
+              }`}
+            >
+              2. Rate {isTeacher ? 'Learner' : 'Mentor'} {booking.has_reviewed ? 'âœ“' : ''}
+            </button>
+          </div>
+
+          {error && (
+            <div className="p-3 rounded-2xl bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-300 text-xs font-semibold flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" /> {error}
+            </div>
+          )}
+
+          {/* STEP 1: OFFLINE UPI / CASH PAYMENT LOG */}
+          {step === 'payment' && (
+            <form onSubmit={handleConfirmPayment} className="space-y-4">
+              <div className="p-3.5 rounded-2xl bg-[#f8f8f6] dark:bg-white/[0.04] flex items-center justify-between text-xs">
+                <span className="text-slate-500 dark:text-gray-400 font-semibold">Expected Session Fee</span>
+                <span className="text-base font-extrabold text-slate-950 dark:text-white">
+                  {Number(booking.expected_amount) === 0
+                    ? 'â‚¹0 (Peer Exchange)'
+                    : `â‚¹${Number(booking.expected_amount).toFixed(0)}`}
+                </span>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400 mb-1.5 ml-2">
+                  {isTeacher ? 'Actual Amount Received (â‚¹)' : 'Actual Amount Paid (â‚¹)'}
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  required
+                  value={actualAmount}
+                  onChange={(e) => setActualAmount(e.target.value)}
+                  className="w-full px-5 py-3.5 rounded-full bg-[#f4f4f1] dark:bg-white/[0.05] text-sm font-extrabold text-slate-900 dark:text-white outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400 mb-1.5 ml-2">
+                  Settlement Method (Zero Gateway Fee)
+                </label>
+                <div className="grid grid-cols-3 gap-2.5">
+                  {['UPI', 'CASH', 'OTHER'].map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setPaymentMethod(m)}
+                      className={`py-2.5 rounded-2xl text-xs font-extrabold border-2 transition cursor-pointer ${
+                        paymentMethod === m
+                          ? 'border-teal-500 bg-teal-500/15 text-slate-950 dark:text-white'
+                          : 'border-slate-200 dark:border-white/10 text-slate-500'
+                      }`}
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full py-3.5 rounded-full bg-teal-400 hover:bg-teal-300 text-slate-950 text-sm font-extrabold shadow-lg flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {submitting ? <Loader size={16} color="#090a0f" /> : <Check className="w-4 h-4" />}
+                {isTeacher ? 'Confirm Payment Received' : 'Confirm Payment Sent'}
+              </button>
+            </form>
+          )}
+
+          {/* STEP 2: TWO-WAY RATING & REVIEW */}
+          {step === 'review' && (
+            booking.has_reviewed ? (
+              <div className="py-8 text-center space-y-2">
+                <Check className="w-10 h-10 mx-auto text-emerald-500" />
+                <p className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  You have already submitted your review for {peerName}!
+                </p>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmitReview} className="space-y-4">
+                <div className="text-center space-y-2 py-2">
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    How was your experience {isTeacher ? 'mentoring' : 'learning from'} {peerName}?
+                  </p>
+                  <div className="flex items-center justify-center gap-2">
+                    {[1, 2, 3, 4, 5].map((num) => (
+                      <button
+                        key={num}
+                        type="button"
+                        onClick={() => setRating(num)}
+                        className="p-1.5 transition hover:scale-110 cursor-pointer"
+                      >
+                        <Star
+                          className={`w-8 h-8 ${
+                            num <= rating
+                              ? 'text-amber-400 fill-amber-400'
+                              : 'text-slate-300 dark:text-gray-600'
+                          }`}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400 mb-1.5 ml-2">
+                    Public Feedback (Optional)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={comment}
+                    onChange={(e) => setComment(e.target.value)}
+                    placeholder={
+                      isTeacher
+                        ? 'Share how engaged and prepared the learner was...'
+                        : 'Share what you learned and how helpful the mentor was...'
+                    }
+                    className="w-full px-5 py-3.5 rounded-3xl bg-[#f4f4f1] dark:bg-white/[0.05] text-sm font-medium text-slate-900 dark:text-white outline-none resize-none"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full py-3.5 rounded-full bg-[#111318] hover:bg-black dark:bg-indigo-600 text-white text-sm font-extrabold shadow-lg flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {submitting ? <Loader size={16} color="#fff" /> : <Star className="w-4 h-4 fill-amber-400 text-amber-400" />}
+                  Submit {rating}-Star Review
+                </button>
+              </form>
+            )
           )}
         </motion.div>
       </motion.div>
