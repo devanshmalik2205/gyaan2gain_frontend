@@ -4,7 +4,7 @@ import {
   LogOut, Lock, X, Check, ArrowLeft, Briefcase, GraduationCap,
   ChevronLeft, Plus, Sparkles, Bell, Clock,
   ArrowUpRight, Flame, CheckCircle2, Compass, Layers,
-  SlidersHorizontal, Play
+  SlidersHorizontal, Play, Flag, ShieldAlert
 } from 'lucide-react';
 import { initializeApp } from 'firebase/app';
 import {
@@ -25,6 +25,8 @@ import {
   PostSessionSettlementModal,
   formatPricingUnit,
 } from './components/MarketplaceModals.jsx';
+import { ReportModal, AdminModerationTab } from './components/SafetyModeration.jsx';
+import PublicMentorDrawer from './components/PublicMentorDrawer.jsx';
 import { PROFILE_AVATARS, resolveAvatarSrc } from './utils/profileAvatars.js';
 
 // Asset Imports
@@ -402,7 +404,7 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
                   Step {s.num}
                 </span>
               </div>
-            );
+            )
           })}
         </div>
       </div>
@@ -708,18 +710,20 @@ function formatLiveSessionTimer(endTime, nowMs) {
 // ==========================================
 // REHAULED MAIN APPLICATION SHELL & HOME
 // ==========================================
-const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNavigateLogin }) => {
+const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogout, onNavigateLogin }) => {
   const { isDark } = useTheme();
-  const [activeTab, setActiveTab] = useState('home'); // 'home' | 'search' | 'bookings' | 'profile'
+  const [activeTab, setActiveTab] = useState('home'); // 'home' | 'search' | 'bookings' | 'profile' | 'admin'
   const [globalSearch, setGlobalSearch] = useState('');
   const [category, setCategory] = useState('All');
   const [trialOnly, setTrialOnly] = useState(false);
+  const [publicMentor, setPublicMentor] = useState(null); // { id, fallback }
 
   // Live Listings & Modals State
   const [listings, setListings] = useState([]);
   const [loadingListings, setLoadingListings] = useState(true);
   const [createListingOpen, setCreateListingOpen] = useState(false);
   const [selectedListing, setSelectedListing] = useState(null);
+  const [reportTarget, setReportTarget] = useState(null);
 
   // Live Role-Aware Bookings & Settlement State
   const [bookings, setBookings] = useState([]);
@@ -747,13 +751,11 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
     setTimeout(() => setToastMsg(''), 4000);
   };
 
-  // 1-second live tick for active sessions & 48h trials
   useEffect(() => {
     const interval = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(interval);
   }, []);
 
-  // Fetch In-App Notifications
   const fetchNotifications = async () => {
     if (isGuest || !user) return;
     try {
@@ -784,7 +786,6 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
     }
   };
 
-  // 1. Fetch Live Service Listings from Neon PostgreSQL
   const fetchListings = async () => {
     setLoadingListings(true);
     try {
@@ -803,7 +804,6 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
     }
   };
 
-  // 2. Fetch Live Role-Aware Bookings (Learner + Teacher)
   const fetchBookings = async () => {
     if (isGuest || !user) return;
     setLoadingBookings(true);
@@ -823,7 +823,6 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
     }
   };
 
-  // 3. Fetch Profile Overview + Initial Listings, Bookings & Notifications
   useEffect(() => {
     fetchListings();
     if (isGuest || !user) return;
@@ -851,7 +850,6 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
     return () => { cancelled = true; };
   }, [user, isGuest]);
 
-  // Role-aware booking lifecycle transition handler
   const handleBookingAction = async (bookingId, action, extraBody = {}) => {
     if (isGuest || !user) return;
     setUpdatingBookingId(bookingId);
@@ -889,7 +887,6 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
     }
   };
 
-  // Detect when any active session's live timer finishes on either Mentor or Learner side
   useEffect(() => {
     if (isGuest || !user || bookings.length === 0) return;
     for (const bk of bookings) {
@@ -940,6 +937,7 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
     { id: 'search', icon: Compass, label: 'Discover' },
     { id: 'bookings', icon: Calendar, label: 'Bookings' },
     { id: 'profile', icon: User, label: 'Profile' },
+    ...(isAdmin ? [{ id: 'admin', icon: ShieldAlert, label: 'Admin' }] : []),
   ];
 
   const displayName =
@@ -949,6 +947,15 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
   const teachSkills = liveOverview?.teachSkills || [];
   const learnSkills = liveOverview?.learnSkills || [];
   const suggestedPeers = liveOverview?.suggestedPeers || [];
+
+  const featuredPeers =
+    suggestedPeers.length > 0
+      ? suggestedPeers.slice(0, 3)
+      : [
+          { user_id: '11111111-1111-1111-1111-111111111111', full_name: 'Aarav Sharma', primary_skill: 'React & Python', teaching_rating: 4.9, profile_image_url: 'svg:Afterclap-2.svg' },
+          { user_id: '22222222-2222-2222-2222-222222222222', full_name: 'Priya Nair', primary_skill: 'UI/UX Design', teaching_rating: 4.85, profile_image_url: 'svg:OSLO-4.svg' },
+          { user_id: '33333333-3333-3333-3333-333333333333', full_name: 'Kabir Rao', primary_skill: 'Acoustic Guitar', teaching_rating: 4.8, profile_image_url: 'svg:Funny Bunny-3.svg' },
+        ];
 
   const mapStatusToCol = (status) => {
     if (status === 'REQUESTED') return 0;
@@ -1159,7 +1166,6 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
                       )}
                     </div>
 
-                    {/* Pending Role-Specific Payment & Rating Action Cards */}
                     {bookings
                       .filter(
                         (b) =>
@@ -1492,7 +1498,13 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
                         </div>
                         <button
                           type="button"
-                          onClick={() => setActiveTab('search')}
+                          onClick={() => {
+                            if (featuredPeers[0]) {
+                              setPublicMentor({ id: featuredPeers[0].user_id, fallback: featuredPeers[0] });
+                            } else {
+                              setActiveTab('search');
+                            }
+                          }}
                           className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
                         >
                           View all →
@@ -1500,19 +1512,12 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                        {(suggestedPeers.length > 0
-                          ? suggestedPeers.slice(0, 3)
-                          : [
-                              { user_id: '1', full_name: 'Aarav Sharma', primary_skill: 'React & Python', teaching_rating: 4.9, profile_image_url: 'svg:Afterclap-2.svg' },
-                              { user_id: '2', full_name: 'Priya Nair', primary_skill: 'UI/UX Design', teaching_rating: 4.85, profile_image_url: 'svg:OSLO-4.svg' },
-                              { user_id: '3', full_name: 'Rohan Verma', primary_skill: 'Acoustic Guitar', teaching_rating: 4.8, profile_image_url: 'svg:Funny Bunny-3.svg' },
-                            ]
-                        ).map((mentor) => {
+                        {featuredPeers.map((mentor) => {
                           const mAvatar = resolveAvatarSrc(mentor.profile_image_url);
                           return (
                             <div
                               key={mentor.user_id}
-                              onClick={() => setActiveTab('search')}
+                              onClick={() => setPublicMentor({ id: mentor.user_id, fallback: mentor })}
                               className="rounded-2xl bg-[#f8f8f6] dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/10 p-4 flex items-center gap-3.5 hover:border-indigo-400/50 transition cursor-pointer"
                             >
                               <div className="w-12 h-12 rounded-2xl bg-[#e0f2fe] dark:bg-indigo-500/20 overflow-hidden shrink-0 flex items-center justify-center">
@@ -1735,12 +1740,34 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
                                 {item.description}
                               </p>
 
-                              <div className="flex items-center gap-2.5 mb-5">
+                              <div
+                                className="flex items-center gap-2.5 mb-5 cursor-pointer group"
+                                onClick={() =>
+                                  setPublicMentor({
+                                    id: item.provider_id,
+                                    fallback: {
+                                      full_name: item.provider_name,
+                                      city: item.provider_city,
+                                      profile_image_url: item.provider_avatar,
+                                      teaching_rating: item.teaching_rating,
+                                    },
+                                  })
+                                }
+                              >
                                 <div className="w-8 h-8 rounded-full bg-indigo-500/10 overflow-hidden shrink-0">
-                                  {mentorImg && <img src={mentorImg} alt={item.provider_name} className="w-full h-full object-contain" />}
+                                  {mentorImg && (
+                                    <img
+                                      src={mentorImg}
+                                      alt={item.provider_name}
+                                      className="w-full h-full object-contain"
+                                    />
+                                  )}
                                 </div>
+
                                 <div className="text-xs min-w-0">
-                                  <p className="font-bold text-slate-800 dark:text-gray-200 truncate">{item.provider_name}</p>
+                                  <p className="font-bold text-slate-800 dark:text-gray-200 truncate group-hover:text-indigo-600 transition">
+                                    {item.provider_name}
+                                  </p>
                                   <p className="text-slate-500 dark:text-gray-400 truncate">
                                     {item.provider_city || 'Remote'} · ★ {Number(item.teaching_rating || 4.8).toFixed(1)}
                                   </p>
@@ -1757,13 +1784,31 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
                                   </span>
                                 )}
                               </span>
-                              <button
-                                type="button"
-                                onClick={() => setSelectedListing(item)}
-                                className="px-4 py-2 rounded-full bg-[#111318] hover:bg-black dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white text-xs font-bold transition cursor-pointer"
-                              >
-                                {isMine ? 'View Listing' : 'Request Session'}
-                              </button>
+                              <div className="flex items-center gap-2">
+                                {!isMine && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setReportTarget({
+                                        reported_user_id: item.provider_id,
+                                        listing_id: item.listing_id,
+                                        label: item.title,
+                                      })
+                                    }
+                                    title="Report Listing"
+                                    className="p-2 rounded-full text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition cursor-pointer"
+                                  >
+                                    <Flag className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedListing(item)}
+                                  className="px-4 py-2 rounded-full bg-[#111318] hover:bg-black dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white text-xs font-bold transition cursor-pointer"
+                                >
+                                  {isMine ? 'View Listing' : 'Request Session'}
+                                </button>
+                              </div>
                             </div>
                           </SpotlightCard>
                         );
@@ -1898,10 +1943,26 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
                                             ? 'Free Swap'
                                             : `₹${Number(b.expected_amount).toFixed(0)}`}
                                         </span>
-                                        <span className="text-slate-400">{b.skill_name}</span>
+                                        <div className="flex items-center gap-2">
+                                          <span className="text-slate-400">{b.skill_name}</span>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setReportTarget({
+                                                reported_user_id: isTeacher ? b.learner_id : b.teacher_id,
+                                                listing_id: b.listing_id,
+                                                booking_id: b.booking_id,
+                                                label: `${b.listing_title} (${peerName})`,
+                                              })
+                                            }
+                                            title="Report Booking or User"
+                                            className="text-slate-400 hover:text-rose-500 transition cursor-pointer"
+                                          >
+                                            <Flag className="w-3.5 h-3.5" />
+                                          </button>
+                                        </div>
                                       </div>
 
-                                      {/* Role-Based Action Buttons */}
                                       {b.status === 'REQUESTED' && isTeacher && (
                                         <div className="grid grid-cols-2 gap-2 pt-1">
                                           <button
@@ -1955,7 +2016,6 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
                                         </button>
                                       )}
 
-                                      {/* Stage 3: Role-Specific Post-Session Payment & Dual-Rating Actions */}
                                       {b.status === 'COMPLETED' && (
                                         <div className="space-y-1.5 pt-1">
                                           {!isPaymentDone ? (
@@ -2008,7 +2068,16 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
                   user={user}
                   onSignInClick={onNavigateLogin}
                   onAvatarUpdated={onAvatarUpdated}
+                  onOpenCreateListing={() => setCreateListingOpen(true)}
+                  onOpenMentorDrawer={(m) => setPublicMentor(m)}
                 />
+              )}
+
+              {/* ======================================================
+                  5. ADMIN MODERATION TAB (FR-60 TO FR-62)
+                 ====================================================== */}
+              {activeTab === 'admin' && isAdmin && (
+                <AdminModerationTab user={user} onToast={showToast} />
               )}
             </motion.div>
           </AnimatePresence>
@@ -2044,7 +2113,7 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
         }}
       />
 
-      {/* Stage 3: Post-Session Offline Payment & Two-Way Rating Modal */}
+      {/* Post-Session Offline Payment & Two-Way Rating Modal */}
       <PostSessionSettlementModal
         booking={settlementModal.booking}
         initialStep={settlementModal.step}
@@ -2055,6 +2124,24 @@ const MainApp = ({ user, localUserId, avatarId, onAvatarUpdated, onLogout, onNav
           fetchNotifications();
           showToast(msg);
         }}
+      />
+
+      {/* Safety Report Modal */}
+      <ReportModal
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
+        user={user}
+        onRequireSignIn={onNavigateLogin}
+        onReported={(msg) => showToast(msg)}
+      />
+
+      {/* Public Mentor Profile Drawer */}
+      <PublicMentorDrawer
+        mentorId={publicMentor?.id}
+        fallbackMentor={publicMentor?.fallback}
+        onClose={() => setPublicMentor(null)}
+        onSelectListing={(listing) => setSelectedListing(listing)}
+        onReportUser={(target) => setReportTarget(target)}
       />
 
       {/* Mobile Floating Dark Pill Navigation */}
@@ -2093,6 +2180,7 @@ export default function App() {
   });
   const [user, setUser] = useState(null);
   const [localUserId, setLocalUserId] = useState(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [avatarId, setAvatarId] = useState(null);
   const [isInitializing, setIsInitializing] = useState(true);
 
@@ -2134,6 +2222,7 @@ export default function App() {
             if (data?.user?.id) {
               setLocalUserId(data.user.id);
             }
+            setIsAdmin(Boolean(data?.user?.isAdmin));
             if (data?.user?.profile?.profile_image_url) {
               setAvatarId(data.user.profile.profile_image_url);
             }
@@ -2160,6 +2249,7 @@ export default function App() {
       } else {
         setUser(null);
         setLocalUserId(null);
+        setIsAdmin(false);
         setAvatarId(null);
         setRoute((currentRoute) => {
           if (currentRoute === 'home' || currentRoute === 'onboarding') return 'landing';
@@ -2175,6 +2265,7 @@ export default function App() {
   const handleGuestLogin = () => {
     setUser({ isGuest: true, name: 'Guest' });
     setLocalUserId(null);
+    setIsAdmin(false);
     setRoute('home');
     if (window.location.pathname.includes('login')) {
         window.history.pushState({}, '', '/');
@@ -2194,6 +2285,7 @@ export default function App() {
     }
     setUser(null);
     setLocalUserId(null);
+    setIsAdmin(false);
     setAvatarId(null);
     setRoute('landing');
   };
@@ -2242,6 +2334,7 @@ export default function App() {
         <MainApp
           user={user}
           localUserId={localUserId}
+          isAdmin={isAdmin}
           avatarId={avatarId}
           onAvatarUpdated={setAvatarId}
           onLogout={handleLogout}

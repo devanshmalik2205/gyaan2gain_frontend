@@ -1,14 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  User, MapPin, Award, BookOpen, Clock, Plus, Trash2,
-  Check, Star, Sparkles, AlertCircle, Edit3, Camera,
-  Briefcase, GraduationCap, ShieldCheck, Search, X,
-  ArrowUpRight, CheckCircle2, Heart
+  User, Plus, Trash2, Check, Star, Sparkles, AlertCircle, Edit3, Camera,
+  Briefcase, GraduationCap, Search, X, ArrowUpRight, Heart
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import Loader from '../ui/Loader.jsx';
 import { useTheme } from '../ui/theme.jsx';
 import { PROFILE_AVATARS, AVATAR_COLLECTIONS, resolveAvatarSrc } from '../utils/profileAvatars.js';
+import MyListingsSection from './MyListingsSection.jsx';
 
 const BACKEND_URL = import.meta.env.VITE_API_URL || 'http://localhost:10000';
 
@@ -22,12 +21,18 @@ const DAYS = [
   { value: 6, label: 'Saturday', short: 'Sat' },
 ];
 
-export default function ProfileTab({ user, onSignInClick, onAvatarUpdated }) {
+export default function ProfileTab({
+  user,
+  onSignInClick,
+  onAvatarUpdated,
+  onOpenCreateListing,
+  onOpenMentorDrawer,
+}) {
   const { isDark } = useTheme();
   const isGuest = Boolean(user?.isGuest);
 
   const [loading, setLoading] = useState(true);
-  const [subTab, setSubTab] = useState('skills'); // 'skills' | 'availability' | 'reviews' | 'edit'
+  const [subTab, setSubTab] = useState('skills'); // 'skills' | 'listings' | 'availability' | 'reviews' | 'edit'
   const [savingProfile, setSavingProfile] = useState(false);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const [avatarCollection, setAvatarCollection] = useState('All');
@@ -348,6 +353,7 @@ export default function ProfileTab({ user, onSignInClick, onAvatarUpdated }) {
   const avatarSrc = resolveAvatarSrc(profile.profile_image_url, user?.photoURL);
   const subTabs = [
     { id: 'skills', label: `Skills (${teachSkills.length + learnSkills.length})` },
+    { id: 'listings', label: 'My Listings' },
     { id: 'availability', label: `Availability (${availability.length})` },
     { id: 'reviews', label: `Reviews (${recentReviews.length})` },
     { id: 'edit', label: 'Edit Profile' },
@@ -380,14 +386,12 @@ export default function ProfileTab({ user, onSignInClick, onAvatarUpdated }) {
       </AnimatePresence>
 
       {/* ============================================================
-          2-COLUMN CREATOR PROFILE & WORKSPACE GRID (References #3 & #4)
+          2-COLUMN CREATOR PROFILE & WORKSPACE GRID
          ============================================================ */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         
-        {/* LEFT COLUMN (5 cols): Creator Profile Card (Reference #4 Right Card) */}
+        {/* LEFT COLUMN (5 cols): Creator Profile Card */}
         <div className="lg:col-span-5 rounded-[2rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-6 sm:p-8 shadow-sm space-y-6">
-          
-          {/* Square Rounded Character Avatar with Verified Badge (Reference #4) */}
           <div className="flex items-start justify-between">
             <div className="relative">
               <div
@@ -405,7 +409,6 @@ export default function ProfileTab({ user, onSignInClick, onAvatarUpdated }) {
                   <User className="w-12 h-12 m-auto text-indigo-600" />
                 )}
               </div>
-              {/* Verified Blue Check Badge */}
               <span className="absolute -top-1.5 -right-1.5 w-8 h-8 rounded-full bg-[#2563eb] text-white flex items-center justify-center shadow-md border-2 border-white dark:border-[#141720]">
                 <Check className="w-4 h-4" strokeWidth={3} />
               </span>
@@ -420,7 +423,6 @@ export default function ProfileTab({ user, onSignInClick, onAvatarUpdated }) {
             </button>
           </div>
 
-          {/* Bold Name, Handle & Bio (Reference #4) */}
           <div className="space-y-1.5">
             <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-950 dark:text-white tracking-tight">
               {profile.full_name || 'Gyaan2Gain Member'}
@@ -439,7 +441,6 @@ export default function ProfileTab({ user, onSignInClick, onAvatarUpdated }) {
             </p>
           </div>
 
-          {/* Primary Action Pill Buttons (Reference #4) */}
           <div className="grid grid-cols-2 gap-3">
             <button
               type="button"
@@ -457,7 +458,6 @@ export default function ProfileTab({ user, onSignInClick, onAvatarUpdated }) {
             </button>
           </div>
 
-          {/* 3-Column Metrics Row (Reference #4: Teaching | Learning | Slots) */}
           <div className="grid grid-cols-3 divide-x divide-slate-200/80 dark:divide-white/10 pt-2 border-t border-slate-100 dark:border-white/10 text-center">
             <div className="px-2">
               <span className="text-[11px] font-semibold text-slate-400 block">Mentor Rating</span>
@@ -479,7 +479,6 @@ export default function ProfileTab({ user, onSignInClick, onAvatarUpdated }) {
             </div>
           </div>
 
-          {/* Stacked Pastel Skill & Trial Preview Cards (Reference #4 Bottom Cards) */}
           <div className="space-y-3 pt-1">
             <div
               onClick={() => setSubTab('skills')}
@@ -532,11 +531,9 @@ export default function ProfileTab({ user, onSignInClick, onAvatarUpdated }) {
         </div>
 
         {/* ============================================================
-            RIGHT COLUMN (7 cols): Segmented Tabs + Interactive Management + Timeline
+            RIGHT COLUMN (7 cols): Segmented Tabs + Interactive Management
            ============================================================ */}
         <div className="lg:col-span-7 space-y-5">
-          
-          {/* Segmented Pill Switcher (Reference #4: Courses | Source files | Discussion) */}
           <div className="rounded-[1.75rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-2 flex gap-1.5 overflow-x-auto shadow-sm">
             {subTabs.map((t) => {
               const active = subTab === t.id;
@@ -557,9 +554,14 @@ export default function ProfileTab({ user, onSignInClick, onAvatarUpdated }) {
             })}
           </div>
 
-          {/* ------------------------------------------------------------
-              VIEW A: DUAL-ROLE SKILLS MANAGER
-             ------------------------------------------------------------ */}
+          {subTab === 'listings' && (
+            <MyListingsSection
+              user={user}
+              onOpenCreateListing={onOpenCreateListing}
+              onToast={(msg) => setBannerMsg({ type: 'success', text: msg })}
+            />
+          )}
+
           {subTab === 'skills' && (
             <div className="rounded-[2rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-6 sm:p-8 space-y-6 shadow-sm">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -598,7 +600,6 @@ export default function ProfileTab({ user, onSignInClick, onAvatarUpdated }) {
                 </div>
               </div>
 
-              {/* Search & Custom Skill Input */}
               <div className="space-y-3">
                 <div className="relative">
                   <Search className="absolute left-5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
@@ -640,7 +641,6 @@ export default function ProfileTab({ user, onSignInClick, onAvatarUpdated }) {
                 )}
               </div>
 
-              {/* Two Pastel Cards: Expertise vs Learning Goals */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="rounded-3xl bg-[#e2e3f8]/60 dark:bg-indigo-500/10 p-5 space-y-3">
                   <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-800 dark:text-indigo-200">
@@ -699,9 +699,6 @@ export default function ProfileTab({ user, onSignInClick, onAvatarUpdated }) {
             </div>
           )}
 
-          {/* ------------------------------------------------------------
-              VIEW B: WEEKLY AVAILABILITY & TIMELINE (Reference #4 Left Card)
-             ------------------------------------------------------------ */}
           {subTab === 'availability' && (
             <div className="rounded-[2rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-6 sm:p-8 space-y-6 shadow-sm">
               <div>
@@ -751,7 +748,6 @@ export default function ProfileTab({ user, onSignInClick, onAvatarUpdated }) {
                 </button>
               </form>
 
-              {/* Timeline-style Schedule Blocks (Reference #4) */}
               <div className="space-y-3 pt-2">
                 {availability.length === 0 ? (
                   <div className="py-10 text-center rounded-2xl border border-dashed border-slate-300 dark:border-white/15 text-sm text-slate-500">
@@ -794,9 +790,6 @@ export default function ProfileTab({ user, onSignInClick, onAvatarUpdated }) {
             </div>
           )}
 
-          {/* ------------------------------------------------------------
-              VIEW C: REVIEWS & FEEDBACK
-             ------------------------------------------------------------ */}
           {subTab === 'reviews' && (
             <div className="rounded-[2rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-6 sm:p-8 space-y-5 shadow-sm">
               <h2 className="text-xl font-extrabold text-slate-950 dark:text-white">
@@ -846,9 +839,6 @@ export default function ProfileTab({ user, onSignInClick, onAvatarUpdated }) {
             </div>
           )}
 
-          {/* ------------------------------------------------------------
-              VIEW D: EDIT PROFILE DETAILS
-             ------------------------------------------------------------ */}
           {subTab === 'edit' && (
             <form
               onSubmit={handleSaveProfile}
@@ -948,7 +938,7 @@ export default function ProfileTab({ user, onSignInClick, onAvatarUpdated }) {
             </form>
           )}
 
-          {/* Community Peers Card (Always visible below active sub-tab) */}
+          {/* Community Peers Card */}
           <div className="rounded-[2rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-6 space-y-4 shadow-sm">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-extrabold text-slate-950 dark:text-white">
@@ -969,7 +959,10 @@ export default function ProfileTab({ user, onSignInClick, onAvatarUpdated }) {
                 return (
                   <div
                     key={peer.user_id}
-                    className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#f8f8f6] dark:bg-white/[0.04]"
+                    onClick={() => onOpenMentorDrawer?.({ id: peer.user_id, fallback: peer })}
+                    className={`flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#f8f8f6] dark:bg-white/[0.04] ${
+                      onOpenMentorDrawer ? 'cursor-pointer hover:border-indigo-400/50 border border-transparent transition' : ''
+                    }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-10 h-10 rounded-full bg-[#d9ebf4] dark:bg-indigo-500/20 overflow-hidden shrink-0">
