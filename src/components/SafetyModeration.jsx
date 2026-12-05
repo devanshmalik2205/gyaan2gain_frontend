@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import Loader from '../ui/Loader.jsx';
+import { useRealtimeSync, emitSync } from '../utils/useRealtimeSync.js';
 
 const BACKEND_URL = import.meta.env.VITE_API_URL || 'http://localhost:10000';
 
@@ -60,6 +61,7 @@ export function ReportModal({ target, onClose, user, onRequireSignIn, onReported
         throw new Error(data.message || 'Failed to submit report');
       }
 
+      emitSync(['admin']);
       onReported?.('Report submitted to Gyaan2Gain moderation team.');
       setDescription('');
       onClose();
@@ -76,7 +78,7 @@ export function ReportModal({ target, onClose, user, onRequireSignIn, onReported
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+        className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto"
         onClick={onClose}
       >
         <motion.div
@@ -84,7 +86,7 @@ export function ReportModal({ target, onClose, user, onRequireSignIn, onReported
           animate={{ scale: 1, opacity: 1, y: 0 }}
           exit={{ scale: 0.95, opacity: 0, y: 14 }}
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-md rounded-[2rem] bg-white dark:bg-[#141720] border border-slate-200 dark:border-white/10 p-6 sm:p-8 shadow-2xl space-y-5"
+          className="w-full max-w-md rounded-[1.75rem] sm:rounded-[2rem] bg-white dark:bg-[#141720] border border-slate-200 dark:border-white/10 p-5 sm:p-8 shadow-2xl space-y-5 max-h-[92dvh] overflow-y-auto my-auto"
         >
           <div className="flex items-start justify-between gap-3">
             <div>
@@ -176,10 +178,10 @@ export function AdminModerationTab({ user, onToast }) {
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState(null);
 
-  const loadModerationData = async () => {
+  const loadModerationData = async ({ silent = false } = {}) => {
     if (!user || user.isGuest) return;
-    setLoading(true);
-    setError('');
+    if (!silent) setLoading(true);
+    if (!silent) setError('');
     try {
       const token = await user.getIdToken();
       const headers = { Authorization: `Bearer ${token}` };
@@ -196,15 +198,21 @@ export function AdminModerationTab({ user, onToast }) {
       setReports(repData.reports || []);
       setUserSkills(skData.skills || []);
     } catch (err) {
-      setError(err.message);
+      if (!silent) setError(err.message);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     loadModerationData();
   }, [user]);
+
+  useRealtimeSync(() => loadModerationData({ silent: true }), {
+    topics: ['admin', 'profile', 'listings'],
+    intervalMs: 6000,
+    enabled: Boolean(user && !user.isGuest),
+  });
 
   const handleReportUpdate = async (reportId, status, action = null) => {
     setBusyId(reportId);
@@ -221,7 +229,8 @@ export function AdminModerationTab({ user, onToast }) {
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.message || 'Failed to update report');
 
-      await loadModerationData();
+      await loadModerationData({ silent: true });
+      emitSync(['admin', 'listings', 'profile']);
       onToast?.(`Report marked ${status}${action ? ` (${action})` : ''}`);
     } catch (err) {
       onToast?.(err.message);
@@ -248,6 +257,7 @@ export function AdminModerationTab({ user, onToast }) {
       setUserSkills((prev) =>
         prev.map((s) => (s.skill_id === skillId ? { ...s, status } : s))
       );
+      emitSync(['admin', 'profile', 'listings']);
       onToast?.(`Custom skill set to ${status}`);
     } catch (err) {
       onToast?.(err.message);

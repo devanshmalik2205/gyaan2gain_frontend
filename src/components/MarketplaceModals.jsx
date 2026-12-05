@@ -6,6 +6,17 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import Loader from '../ui/Loader.jsx';
 import { resolveAvatarSrc } from '../utils/profileAvatars.js';
+import {
+  getListingDailyLimit,
+  saveStoredDailyLimit,
+  DEFAULT_MAX_DAILY_SESSIONS,
+  getListingSchedule,
+  saveStoredListingSchedule,
+  getLocalDateKey,
+  formatTime12h,
+} from '../utils/listingLimits.js';
+import { BookingSlotTimetable } from './InteractiveTimetable.jsx';
+import { emitSync } from '../utils/useRealtimeSync.js';
 
 const BACKEND_URL = import.meta.env.VITE_API_URL || 'http://localhost:10000';
 
@@ -29,6 +40,28 @@ export const formatPricingUnit = (pricingType) => {
 // ==========================================
 // 1. CREATE SERVICE LISTING MODAL
 // ==========================================
+const DEFAULT_SESSION_WINDOWS = [
+  ['10:00', '11:00'],
+  ['14:00', '15:00'],
+  ['18:00', '19:00'],
+  ['20:00', '21:00'],
+  ['08:00', '09:00'],
+  ['12:00', '13:00'],
+];
+
+function createDefaultSessionSlot(index) {
+  const baseDate = new Date();
+  const dayOffset = Math.floor(index / DEFAULT_SESSION_WINDOWS.length);
+  baseDate.setDate(baseDate.getDate() + dayOffset);
+  const [start_time, end_time] = DEFAULT_SESSION_WINDOWS[index % DEFAULT_SESSION_WINDOWS.length];
+  return {
+    id: `slot-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 5)}`,
+    date: getLocalDateKey(baseDate),
+    start_time,
+    end_time,
+  };
+}
+
 export function CreateListingModal({
   isOpen,
   onClose,
@@ -46,10 +79,49 @@ export function CreateListingModal({
     description: '',
     pricing_type: 'PER_HOUR',
     price: '400',
+    max_daily_sessions: String(DEFAULT_MAX_DAILY_SESSIONS),
     trial_available: true,
   });
+  const [scheduleSlots, setScheduleSlots] = useState(() =>
+    Array.from({ length: DEFAULT_MAX_DAILY_SESSIONS }, (_, idx) => createDefaultSessionSlot(idx))
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  const syncSessionRows = (nextCountRaw) => {
+    const n = Math.max(0, Math.min(12, Math.floor(Number(nextCountRaw) || 0)));
+    setScheduleSlots((prev) => {
+      if (n === 0) {
+        return prev.length > 0 ? prev : [createDefaultSessionSlot(0)];
+      }
+      if (prev.length === n) return prev;
+      if (prev.length > n) return prev.slice(0, n);
+      const next = [...prev];
+      for (let i = prev.length; i < n; i++) {
+        next.push(createDefaultSessionSlot(i));
+      }
+      return next;
+    });
+  };
+
+  const handleDailyLimitChange = (val) => {
+    setForm((prev) => ({ ...prev, max_daily_sessions: String(val) }));
+    syncSessionRows(val);
+  };
+
+  const handleUpdateSessionSlot = (slotId, field, value) => {
+    setScheduleSlots((prev) =>
+      prev.map((s) => (s.id === slotId ? { ...s, [field]: value } : s))
+    );
+  };
+
+  const handleAddExtraSessionSlot = () => {
+    setScheduleSlots((prev) => [...prev, createDefaultSessionSlot(prev.length)]);
+  };
+
+  const handleRemoveScheduleSlot = (slotId) => {
+    setScheduleSlots((prev) => prev.filter((s) => s.id !== slotId));
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -81,6 +153,24 @@ export function CreateListingModal({
     }
 
     setError('');
+    const parsedDailyLimit = Math.max(0, Math.floor(Number(form.max_daily_sessions || 0)));
+    const validSlots = scheduleSlots.filter((s) => s.date && s.start_time && s.end_time);
+
+    for (let i = 0; i < validSlots.length; i++) {
+      if (validSlots[i].end_time <= validSlots[i].start_time) {
+        setError(`Session ${i + 1}: end time must be after start time.`);
+        return;
+      }
+    }
+    if (parsedDailyLimit >= 2 && validSlots.length < Math.min(parsedDailyLimit, 12)) {
+      setError(`Please set a date and time for all ${Math.min(parsedDailyLimit, 12)} sessions.`);
+      return;
+    }
+
+    const sortedSlots = [...validSlots].sort((a, b) =>
+      `${a.date}T${a.start_time}`.localeCompare(`${b.date}T${b.start_time}`)
+    );
+
     setSubmitting(true);
     try {
       const token = await user.getIdToken();
@@ -91,6 +181,8 @@ export function CreateListingModal({
         description: form.description,
         pricing_type: form.pricing_type,
         price: Number(form.price || 0),
+        max_daily_sessions: parsedDailyLimit,
+        schedule_slots: sortedSlots,
         trial_available: form.trial_available,
       };
 
@@ -107,7 +199,15 @@ export function CreateListingModal({
         throw new Error(data.message || 'Could not publish listing');
       }
 
-      onListingCreated?.(data.listing);
+      if (data.listing?.listing_id) {
+        saveStoredDailyLimit(data.listing.listing_id, parsedDailyLimit);
+        saveStoredListingSchedule(data.listing.listing_id, sortedSlots);
+      }
+      setScheduleSlots(
+        Array.from({ length: DEFAULT_MAX_DAILY_SESSIONS }, (_, idx) => createDefaultSessionSlot(idx))
+      );
+      emitSync(['listings', 'profile']);
+      onListingCreated?.({ ...data.listing, max_daily_sessions: parsedDailyLimit, schedule_slots: sortedSlots });
       onClose();
     } catch (err) {
       setError(err.message);
@@ -281,7 +381,7 @@ export function CreateListingModal({
 
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400 mb-1.5 ml-2">
-                    Amount in â‚¹ (0 = Free Swap)
+                    Amount in ₹ (0 = Free Swap)
                   </label>
                   <input
                     type="number"
@@ -292,6 +392,123 @@ export function CreateListingModal({
                     onChange={(e) => setForm({ ...form, price: e.target.value })}
                     className="w-full px-5 py-3.5 rounded-full bg-[#f4f4f1] dark:bg-white/[0.05] text-sm font-bold text-slate-900 dark:text-white outline-none"
                   />
+                </div>
+              </div>
+
+              {/* User-Controlled Daily Session Cap */}
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400 mb-1.5 ml-2">
+                  Max Sessions Per Day (0 = Unlimited)
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  {[1, 2, 3, 5, 0].map((preset) => {
+                    const active = Number(form.max_daily_sessions) === preset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => handleDailyLimitChange(preset)}
+                        className={`px-3.5 py-2 rounded-full text-xs font-extrabold transition cursor-pointer ${
+                          active
+                            ? 'bg-[#111318] text-white dark:bg-indigo-600'
+                            : 'bg-[#f4f4f1] dark:bg-white/[0.06] text-slate-700 dark:text-gray-200 hover:bg-slate-200'
+                        }`}
+                      >
+                        {preset === 0 ? 'Unlimited' : `${preset}/day`}
+                      </button>
+                    );
+                  })}
+                  <input
+                    type="number"
+                    min="0"
+                    max="25"
+                    value={form.max_daily_sessions}
+                    onChange={(e) => handleDailyLimitChange(e.target.value)}
+                    className="w-24 px-3.5 py-2 rounded-full bg-[#f4f4f1] dark:bg-white/[0.05] text-xs font-bold text-slate-900 dark:text-white outline-none"
+                    placeholder="Custom"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-gray-400 mt-1.5 ml-2">
+                  Auto-delists for the day once this limit is hit (set 0 for unlimited).
+                </p>
+              </div>
+
+              {/* Per-Session Schedule Builder (Asks schedule for each session) */}
+              <div className="rounded-2xl bg-[#f8f8f6] dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <label className="block text-xs font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                      {Number(form.max_daily_sessions) >= 2
+                        ? `Schedule for Each Session (${scheduleSlots.length} Sessions)`
+                        : 'Session Schedule (Date & Time)'}
+                    </label>
+                    <p className="text-[11px] text-slate-500 dark:text-gray-400 mt-0.5">
+                      Set the date and time for each session. Appears on your Home & Bookings timetable and lets learners pick directly.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAddExtraSessionSlot}
+                    className="px-3 py-1.5 rounded-full bg-[#111318] dark:bg-indigo-600 text-white text-[11px] font-extrabold shrink-0 cursor-pointer hover:opacity-90"
+                  >
+                    + Add Slot
+                  </button>
+                </div>
+
+                <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+                  {scheduleSlots.map((slot, idx) => {
+                    const minRequired = Math.min(Math.max(0, Number(form.max_daily_sessions) || 0), 12);
+                    const canRemove = Number(form.max_daily_sessions) === 0 || scheduleSlots.length > minRequired;
+
+                    return (
+                      <div
+                        key={slot.id}
+                        className="rounded-xl bg-white dark:bg-[#0d101d] border border-slate-200/70 dark:border-white/10 p-2.5 space-y-2"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-extrabold text-indigo-600 dark:text-indigo-300 flex items-center gap-1.5">
+                            <Calendar className="w-3.5 h-3.5" />
+                            Session {idx + 1}
+                          </span>
+                          {canRemove && scheduleSlots.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveScheduleSlot(slot.id)}
+                              className="text-slate-400 hover:text-rose-500 cursor-pointer"
+                              title="Remove session slot"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <input
+                            type="date"
+                            required={minRequired >= 2}
+                            min={getLocalDateKey(new Date())}
+                            value={slot.date}
+                            onChange={(e) => handleUpdateSessionSlot(slot.id, 'date', e.target.value)}
+                            className="px-3 py-2 rounded-lg bg-[#f4f4f1] dark:bg-white/[0.06] text-xs font-bold text-slate-900 dark:text-white outline-none"
+                          />
+                          <input
+                            type="time"
+                            required={minRequired >= 2}
+                            value={slot.start_time}
+                            onChange={(e) => handleUpdateSessionSlot(slot.id, 'start_time', e.target.value)}
+                            className="px-3 py-2 rounded-lg bg-[#f4f4f1] dark:bg-white/[0.06] text-xs font-bold text-slate-900 dark:text-white outline-none"
+                          />
+                          <input
+                            type="time"
+                            required={minRequired >= 2}
+                            value={slot.end_time}
+                            onChange={(e) => handleUpdateSessionSlot(slot.id, 'end_time', e.target.value)}
+                            className="px-3 py-2 rounded-lg bg-[#f4f4f1] dark:bg-white/[0.06] text-xs font-bold text-slate-900 dark:text-white outline-none"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -343,6 +560,8 @@ export function CreateListingModal({
 // ==========================================
 export function ListingBookingModal({
   listing,
+  todaySessionsCount = 0,
+  existingBookings = [],
   onClose,
   user,
   localUserId,
@@ -367,7 +586,11 @@ export function ListingBookingModal({
 
   const isGuest = Boolean(user?.isGuest || !user);
   const isOwnListing = Boolean(localUserId && listing.provider_id === localUserId);
+  const maxDailySessions = getListingDailyLimit(listing);
+  const usedToday = Math.max(Number(listing.today_sessions_count || 0), Number(todaySessionsCount || 0));
+  const dailyLimitReached = maxDailySessions > 0 && usedToday >= maxDailySessions;
   const avatarSrc = resolveAvatarSrc(listing.provider_avatar);
+  const scheduleSlots = getListingSchedule(listing);
   const availability = Array.isArray(listing.availability) ? listing.availability : [];
 
   const handleBook = async (e) => {
@@ -378,6 +601,10 @@ export function ListingBookingModal({
       return;
     }
     if (isOwnListing) return;
+    if (dailyLimitReached) {
+      setError(`Daily session limit reached (${maxDailySessions}/${maxDailySessions} sessions today). Please try again tomorrow.`);
+      return;
+    }
 
     setSubmitting(true);
     setError('');
@@ -401,6 +628,7 @@ export function ListingBookingModal({
         throw new Error(data.message || 'Could not send booking request');
       }
 
+      emitSync(['bookings', 'notifications', 'listings']);
       onBookingCreated?.(data.booking);
       onClose();
     } catch (err) {
@@ -474,28 +702,24 @@ export function ListingBookingModal({
             {listing.description}
           </div>
 
-          {/* Mentor Weekly Availability Slots */}
-          <div>
-            <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-gray-400 mb-2 flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-emerald-500" /> Mentor’s Weekly Teaching Windows
-            </h4>
-            {availability.length === 0 ? (
-              <p className="text-xs text-slate-500 dark:text-gray-400">
-                Flexible schedule — propose your preferred time below.
-              </p>
-            ) : (
+          {/* Listing Scheduled Slots Summary */}
+          {scheduleSlots.length > 0 && (
+            <div>
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-gray-400 mb-2 flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-emerald-500" /> Scheduled Skill Sessions
+              </h4>
               <div className="flex flex-wrap gap-2">
-                {availability.map((slot) => (
+                {scheduleSlots.map((slot) => (
                   <span
-                    key={slot.availability_id}
+                    key={slot.id}
                     className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#d9ebf4]/80 dark:bg-sky-500/15 text-slate-800 dark:text-sky-200"
                   >
-                    {DAYS_SHORT[slot.day_of_week]} · {slot.start_time} – {slot.end_time}
+                    {new Date(`${slot.date}T00:00:00`).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} · {formatTime12h(slot.start_time)}–{formatTime12h(slot.end_time)}
                   </span>
                 ))}
               </div>
-            )}
-          </div>
+            </div>
+          )}
 
           {error && (
             <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-300 text-xs font-semibold flex items-center gap-2">
@@ -533,7 +757,7 @@ export function ListingBookingModal({
                       <span>
                         {Number(listing.price) === 0
                           ? 'Free'
-                          : `?${Number(listing.price).toFixed(0)}${formatPricingUnit(listing.pricing_type)}`}
+                          : `₹${Number(listing.price).toFixed(0)}${formatPricingUnit(listing.pricing_type)}`}
                       </span>
                     </div>
                     <p className="text-xs text-slate-500 dark:text-gray-400 mt-1">
@@ -565,10 +789,21 @@ export function ListingBookingModal({
                 </div>
               </div>
 
+              {/* Interactive 7-Day Slot Timetable */}
+              <BookingSlotTimetable
+                scheduleSlots={scheduleSlots}
+                availability={availability}
+                existingBookings={existingBookings}
+                listingId={listing.listing_id}
+                maxDailySessions={maxDailySessions}
+                selectedValue={startTime}
+                onSelectSlot={(val) => setStartTime(val)}
+              />
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400 mb-1.5 ml-2">
-                    Preferred Date & Time (Optional)
+                    Or Custom Date & Time
                   </label>
                   <input
                     type="datetime-local"
@@ -592,21 +827,27 @@ export function ListingBookingModal({
                 </div>
               </div>
 
-              <div className="flex items-center justify-between pt-2">
-                <span className="text-xs text-slate-500 dark:text-gray-400">
-                  Zero platform commission · Offline UPI / Cash
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3 pt-2">
+                <span className="text-xs text-slate-500 dark:text-gray-400 text-center sm:text-left">
+                  {dailyLimitReached
+                    ? `Daily limit reached (${maxDailySessions}/${maxDailySessions} today)`
+                    : maxDailySessions === 0
+                    ? 'Unlimited daily slots · Offline UPI / Cash'
+                    : `${Math.max(0, maxDailySessions - usedToday)}/${maxDailySessions} sessions left today · Offline UPI / Cash`}
                 </span>
                 <button
                   type="submit"
-                  disabled={submitting}
-                  className="px-7 py-3.5 rounded-full bg-[#111318] hover:bg-black dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white text-sm font-extrabold shadow-lg flex items-center gap-2 cursor-pointer"
+                  disabled={submitting || dailyLimitReached}
+                  className="w-full sm:w-auto justify-center px-7 py-3.5 rounded-full bg-[#111318] hover:bg-black dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white text-sm font-extrabold shadow-lg flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {submitting ? (
                     <Loader size={16} color="#fff" />
                   ) : (
                     <Calendar className="w-4 h-4" />
                   )}
-                  {isGuest
+                  {dailyLimitReached
+                    ? 'Daily Limit Reached'
+                    : isGuest
                     ? 'Sign In to Request'
                     : bookingType === 'TRIAL'
                     ? 'Start 48h Trial Request'
@@ -683,6 +924,7 @@ export function PostSessionSettlementModal({
       if (!res.ok || !data.success) {
         throw new Error(data.message || 'Failed to record payment');
       }
+      emitSync(['bookings', 'notifications', 'profile']);
       onCompleted?.('Offline payment recorded!');
       if (!booking.has_reviewed) {
         setStep('review');
@@ -714,7 +956,8 @@ export function PostSessionSettlementModal({
       if (!res.ok || !data.success) {
         throw new Error(data.message || 'Failed to submit review');
       }
-      onCompleted?.(`Thank you! Your ${rating}â˜… review has been published.`);
+      emitSync(['bookings', 'notifications', 'profile']);
+      onCompleted?.(`Thank you! Your ${rating}★ review has been published.`);
       onClose();
     } catch (err) {
       setError(err.message);
@@ -729,7 +972,7 @@ export function PostSessionSettlementModal({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+        className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto"
         onClick={onClose}
       >
         <motion.div
@@ -737,7 +980,7 @@ export function PostSessionSettlementModal({
           animate={{ scale: 1, opacity: 1, y: 0 }}
           exit={{ scale: 0.94, opacity: 0, y: 16 }}
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-lg rounded-[2rem] bg-white dark:bg-[#141720] border border-slate-200 dark:border-white/10 p-6 sm:p-8 shadow-2xl space-y-5"
+          className="w-full max-w-lg rounded-[1.75rem] sm:rounded-[2rem] bg-white dark:bg-[#141720] border border-slate-200 dark:border-white/10 p-5 sm:p-8 shadow-2xl space-y-5 max-h-[92dvh] overflow-y-auto my-auto"
         >
           {/* Header */}
           <div className="flex items-start justify-between gap-3">
@@ -747,7 +990,7 @@ export function PostSessionSettlementModal({
               </div>
               <div>
                 <span className="text-[11px] font-extrabold uppercase tracking-wider text-teal-600 dark:text-teal-400">
-                  Session Completed Â· {isTeacher ? 'Mentor Settlement' : 'Learner Settlement'}
+                  Session Completed · {isTeacher ? 'Mentor Settlement' : 'Learner Settlement'}
                 </span>
                 <h3 className="text-lg font-extrabold text-slate-950 dark:text-white line-clamp-1">
                   {booking.listing_title}
@@ -778,7 +1021,7 @@ export function PostSessionSettlementModal({
                   : 'text-slate-600 dark:text-gray-400'
               }`}
             >
-              1. {isTeacher ? 'Confirm Receipt' : 'Log Payment'} {isPaymentConfirmed ? 'âœ“' : ''}
+              1. {isTeacher ? 'Confirm Receipt' : 'Log Payment'} {isPaymentConfirmed ? '✓' : ''}
             </button>
             <button
               type="button"
@@ -789,7 +1032,7 @@ export function PostSessionSettlementModal({
                   : 'text-slate-600 dark:text-gray-400'
               }`}
             >
-              2. Rate {isTeacher ? 'Learner' : 'Mentor'} {booking.has_reviewed ? 'âœ“' : ''}
+              2. Rate {isTeacher ? 'Learner' : 'Mentor'} {booking.has_reviewed ? '✓' : ''}
             </button>
           </div>
 
@@ -806,14 +1049,14 @@ export function PostSessionSettlementModal({
                 <span className="text-slate-500 dark:text-gray-400 font-semibold">Expected Session Fee</span>
                 <span className="text-base font-extrabold text-slate-950 dark:text-white">
                   {Number(booking.expected_amount) === 0
-                    ? 'â‚¹0 (Peer Exchange)'
-                    : `â‚¹${Number(booking.expected_amount).toFixed(0)}`}
+                    ? '₹0 (Peer Exchange)'
+                    : `₹${Number(booking.expected_amount).toFixed(0)}`}
                 </span>
               </div>
 
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400 mb-1.5 ml-2">
-                  {isTeacher ? 'Actual Amount Received (â‚¹)' : 'Actual Amount Paid (â‚¹)'}
+                  {isTeacher ? 'Actual Amount Received (₹)' : 'Actual Amount Paid (₹)'}
                 </label>
                 <input
                   type="number"

@@ -27,6 +27,15 @@ import {
 } from './components/MarketplaceModals.jsx';
 import { ReportModal, AdminModerationTab } from './components/SafetyModeration.jsx';
 import PublicMentorDrawer from './components/PublicMentorDrawer.jsx';
+import { BookingsScheduleTimetable, HomeTimetableWidget } from './components/InteractiveTimetable.jsx';
+import {
+  getListingDailyLimit,
+  getLocalDateKey,
+  countSessionsForListingOnDate,
+  readStoredDailyLimits,
+  readDeletedListingIds,
+} from './utils/listingLimits.js';
+import { useRealtimeSync, emitSync } from './utils/useRealtimeSync.js';
 import { PROFILE_AVATARS, resolveAvatarSrc } from './utils/profileAvatars.js';
 
 // Asset Imports
@@ -410,20 +419,20 @@ const OnboardingFlow = ({ user, onComplete, onLogout }) => {
       </div>
 
       {/* Left Sidebar for Desktop */}
-      <div className="hidden md:flex flex-col w-[320px] lg:w-[380px] bg-[#111318] text-white p-8 relative z-20 h-full overflow-hidden shrink-0">
-         <div className="flex items-center justify-between mb-12">
+      <div className="hidden md:flex flex-col w-[320px] lg:w-[380px] bg-[#111318] text-white p-8 relative z-20 h-full overflow-y-auto shrink-0">
+         <div className="flex items-center justify-between shrink-0 mb-8">
             <button onClick={step > 1 ? handleBack : onLogout} className="flex items-center justify-center w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white transition-all cursor-pointer">
               <ChevronLeft className="w-5 h-5 pr-0.5" />
             </button>
             <ThemeToggle />
          </div>
 
-         <div className="flex flex-col flex-1 items-center justify-center w-full -mt-16">
-             <img src={logoDark} alt="Gyaan2Gain" className="h-24 w-auto object-contain mb-16" />
+         <div className="flex flex-col flex-1 items-center justify-center w-full py-4">
+             <img src={logoDark} alt="Gyaan2Gain" className="h-20 lg:h-24 w-auto object-contain mb-10 shrink-0" />
 
-             <div className="flex flex-col gap-12 relative px-4 w-full max-w-[240px]">
-                <div className="absolute left-[2.125rem] top-10 bottom-10 w-[2px] bg-white/10 z-0" />
-                <div className="absolute left-[2.125rem] top-10 w-[2px] bg-teal-400 z-0 transition-all duration-500" style={{ height: `${((step - 1) / 2) * 100}%` }} />
+             <div className="flex flex-col gap-10 relative px-4 w-full max-w-[240px]">
+                <div className="absolute left-[2.5rem] top-6 bottom-6 w-[2px] bg-white/10 z-0" />
+                <div className="absolute left-[2.5rem] top-6 w-[2px] bg-teal-400 z-0 transition-all duration-500" style={{ height: `calc(${((step - 1) / 2) * 100}% - 1.5rem)` }} />
 
                 {steps.map(s => {
                   const isCompleted = step > s.num;
@@ -729,6 +738,9 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
   const [bookings, setBookings] = useState([]);
   const [loadingBookings, setLoadingBookings] = useState(false);
   const [bookingRoleFilter, setBookingRoleFilter] = useState('ALL'); // 'ALL' | 'LEARNER' | 'TEACHER'
+  const [bookingViewMode, setBookingViewMode] = useState('board'); // 'board' | 'timetable'
+  const [bookingSearch, setBookingSearch] = useState('');
+  const [sessionDurations, setSessionDurations] = useState({});
   const [updatingBookingId, setUpdatingBookingId] = useState(null);
   const [settlementModal, setSettlementModal] = useState({ booking: null, step: 'payment' });
 
@@ -781,32 +793,35 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
         method: 'PATCH',
         headers: { Authorization: `Bearer ${token}` },
       });
+      emitSync(['notifications']);
     } catch (err) {
       console.warn('Mark read failed:', err);
     }
   };
 
-  const fetchListings = async () => {
-    setLoadingListings(true);
+  const fetchListings = async ({ silent = false } = {}) => {
+    if (!silent) setLoadingListings(true);
     try {
       const res = await fetchWithTimeout(`${BACKEND_URL}/api/listings`, {}, 5000);
       if (res.ok) {
         const data = await res.json();
         setListings(data.listings || []);
-      } else {
+      } else if (!silent) {
         setListings(FALLBACK_LISTINGS);
       }
     } catch (err) {
-      console.warn('Listings fetch failed, using fallback:', err);
-      setListings(FALLBACK_LISTINGS);
+      if (!silent) {
+        console.warn('Listings fetch failed, using fallback:', err);
+        setListings(FALLBACK_LISTINGS);
+      }
     } finally {
-      setLoadingListings(false);
+      if (!silent) setLoadingListings(false);
     }
   };
 
-  const fetchBookings = async () => {
-    if (isGuest || !user) return;
-    setLoadingBookings(true);
+  const fetchBookings = async ({ silent = false } = {}) => {
+    if (isGuest || !user) return [];
+    if (!silent) setLoadingBookings(true);
     try {
       const token = await user.getIdToken();
       const res = await fetchWithTimeout(`${BACKEND_URL}/api/bookings`, {
@@ -814,41 +829,84 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
       }, 5000);
       if (res.ok) {
         const data = await res.json();
-        setBookings(data.bookings || []);
+        const nextBookings = data.bookings || [];
+        setBookings(nextBookings);
+        return nextBookings;
       }
     } catch (err) {
-      console.warn('Bookings fetch failed:', err);
+      if (!silent) console.warn('Bookings fetch failed:', err);
     } finally {
-      setLoadingBookings(false);
+      if (!silent) setLoadingBookings(false);
+    }
+    return bookings;
+  };
+
+  const fetchOverview = async ({ silent = false } = {}) => {
+    if (isGuest || !user) return;
+    try {
+      const token = await user.getIdToken();
+      const res = await fetchWithTimeout(`${BACKEND_URL}/api/profile/me`, {
+        headers: { Authorization: `Bearer ${token}` },
+      }, 5000);
+      if (res.ok) {
+        const data = await res.json();
+        setLiveOverview(data);
+        if (data?.profile?.profile_image_url) {
+          onAvatarUpdated?.(data.profile.profile_image_url);
+        }
+      }
+    } catch (err) {
+      if (!silent) console.error('Dashboard overview fetch skipped:', err);
     }
   };
 
   useEffect(() => {
     fetchListings();
     if (isGuest || !user) return;
-
     fetchBookings();
     fetchNotifications();
-    let cancelled = false;
-    (async () => {
-      try {
-        const token = await user.getIdToken();
-        const res = await fetchWithTimeout(`${BACKEND_URL}/api/profile/me`, {
-          headers: { Authorization: `Bearer ${token}` },
-        }, 5000);
-        if (res.ok && !cancelled) {
-          const data = await res.json();
-          setLiveOverview(data);
-          if (data?.profile?.profile_image_url) {
-            onAvatarUpdated?.(data.profile.profile_image_url);
-          }
-        }
-      } catch (err) {
-        console.error("Dashboard overview fetch skipped:", err);
-      }
-    })();
-    return () => { cancelled = true; };
+    fetchOverview();
   }, [user, isGuest]);
+
+  // Real-time background & cross-module sync for all core dashboard streams
+  useRealtimeSync(() => fetchListings({ silent: true }), {
+    topics: ['listings', 'bookings'],
+    intervalMs: 8000,
+    enabled: true,
+  });
+
+  useRealtimeSync(
+    async () => {
+      await Promise.all([fetchBookings({ silent: true }), fetchNotifications()]);
+    },
+    {
+      topics: ['bookings', 'notifications'],
+      intervalMs: 5000,
+      enabled: !isGuest && Boolean(user),
+    }
+  );
+
+  useRealtimeSync(() => fetchOverview({ silent: true }), {
+    topics: ['profile', 'bookings', 'listings'],
+    intervalMs: 10000,
+    enabled: !isGuest && Boolean(user),
+  });
+
+  // Silent revalidation whenever switching tabs so data is always fresh immediately
+  useEffect(() => {
+    if (activeTab === 'search' || activeTab === 'home') {
+      fetchListings({ silent: true });
+    }
+    if (!isGuest && user) {
+      if (activeTab === 'bookings' || activeTab === 'home') {
+        fetchBookings({ silent: true });
+        fetchNotifications();
+      }
+      if (activeTab === 'home' || activeTab === 'profile') {
+        fetchOverview({ silent: true });
+      }
+    }
+  }, [activeTab]);
 
   const handleBookingAction = async (bookingId, action, extraBody = {}) => {
     if (isGuest || !user) return;
@@ -867,16 +925,60 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
       if (!res.ok || !data.success) {
         throw new Error(data.message || 'Action failed');
       }
-      await Promise.all([fetchBookings(), fetchNotifications()]);
+      const [freshBookings] = await Promise.all([fetchBookings({ silent: true }), fetchNotifications()]);
+      emitSync(['bookings', 'notifications', 'profile']);
+      const target =
+        freshBookings.find((b) => b.booking_id === bookingId) ||
+        bookings.find((b) => b.booking_id === bookingId);
+
+      // Auto-delist (pause) listing once it reaches the mentor's user-controlled daily cap
+      let autoDelisted = false;
+      let hitLimit = 0;
+      if (
+        target?.listing_id &&
+        ['ACCEPT', 'COMPLETE', 'CONTINUE_TRIAL'].includes(action)
+      ) {
+        const listingObj = listings.find((l) => l.listing_id === target.listing_id) || {
+          listing_id: target.listing_id,
+          max_daily_sessions: target.max_daily_sessions,
+        };
+        const maxDaily = getListingDailyLimit(listingObj);
+        const todayCount = countSessionsForListingOnDate(freshBookings, target.listing_id);
+        const isListingOwner = target.role === 'TEACHER' || (localUserId && target.teacher_id === localUserId);
+        if (maxDaily > 0 && todayCount >= maxDaily && isListingOwner) {
+          hitLimit = maxDaily;
+          try {
+            const pauseRes = await fetch(`${BACKEND_URL}/api/listings/${target.listing_id}`, {
+              method: 'PATCH',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({ status: 'PAUSED' }),
+            });
+            if (pauseRes.ok) {
+              autoDelisted = true;
+            }
+          } catch (pauseErr) {
+            console.warn('Auto-delist pause failed:', pauseErr);
+          }
+          await fetchListings({ silent: true });
+          emitSync(['listings']);
+        }
+      }
 
       if (action === 'COMPLETE') {
-        const target = bookings.find((b) => b.booking_id === bookingId);
         if (target) {
           setSettlementModal({
             booking: { ...target, status: 'COMPLETED' },
             step: 'payment',
           });
         }
+        if (autoDelisted) {
+          showToast(`Daily limit reached (${hitLimit}/${hitLimit} sessions today) — listing auto-delisted.`);
+        }
+      } else if (autoDelisted) {
+        showToast(`Daily limit reached (${hitLimit}/${hitLimit} sessions today) — listing auto-delisted.`);
       } else {
         showToast(`Booking updated (${action.replace('_', ' ')})`);
       }
@@ -903,9 +1005,41 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
   }, [nowMs, bookings, isGuest, user]);
 
   const activeCatalog = listings.length > 0 ? listings : FALLBACK_LISTINGS;
+  const myListings = useMemo(() => {
+    if (!localUserId) return [];
+    const deletedIds = new Set(readDeletedListingIds());
+    return listings.filter(
+      (l) => l.provider_id === localUserId && !deletedIds.has(l.listing_id) && l.status !== 'DELETED'
+    );
+  }, [listings, localUserId]);
+
+  const dailySessionCounts = useMemo(() => {
+    const todayKey = getLocalDateKey();
+    const map = {};
+    for (const b of bookings) {
+      if (!b.listing_id) continue;
+      if (!['ACCEPTED', 'ACTIVE', 'TRIAL_ACTIVE', 'COMPLETED'].includes(b.status)) continue;
+      const refDate = b.start_time || b.created_at || b.updated_at || new Date();
+      if (getLocalDateKey(refDate) === todayKey) {
+        map[b.listing_id] = (map[b.listing_id] || 0) + 1;
+      }
+    }
+    return map;
+  }, [bookings]);
 
   const visibleSkills = useMemo(() => {
+    const storedLimits = readStoredDailyLimits();
+    const deletedIds = new Set(readDeletedListingIds());
     return activeCatalog.filter((item) => {
+      if (deletedIds.has(item.listing_id)) return false;
+      if (item.status && item.status !== 'ACTIVE') return false;
+      const maxDaily = getListingDailyLimit(item, storedLimits);
+      const usedToday = Math.max(
+        Number(item.today_sessions_count || 0),
+        dailySessionCounts[item.listing_id] || 0
+      );
+      if (maxDaily > 0 && usedToday >= maxDaily) return false;
+
       const matchCat = category === 'All' || (item.category_name || 'Other') === category;
       const matchTrial = !trialOnly || Boolean(item.trial_available);
       const q = globalSearch.trim().toLowerCase();
@@ -917,7 +1051,7 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
         item.category_name?.toLowerCase().includes(q);
       return matchCat && matchTrial && matchQuery;
     });
-  }, [activeCatalog, category, trialOnly, globalSearch]);
+  }, [activeCatalog, dailySessionCounts, category, trialOnly, globalSearch]);
 
   useEffect(() => {
     if (activeTab !== 'search' || !gridRef.current) return;
@@ -948,14 +1082,24 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
   const learnSkills = liveOverview?.learnSkills || [];
   const suggestedPeers = liveOverview?.suggestedPeers || [];
 
-  const featuredPeers =
-    suggestedPeers.length > 0
-      ? suggestedPeers.slice(0, 3)
-      : [
-          { user_id: '11111111-1111-1111-1111-111111111111', full_name: 'Aarav Sharma', primary_skill: 'React & Python', teaching_rating: 4.9, profile_image_url: 'svg:Afterclap-2.svg' },
-          { user_id: '22222222-2222-2222-2222-222222222222', full_name: 'Priya Nair', primary_skill: 'UI/UX Design', teaching_rating: 4.85, profile_image_url: 'svg:OSLO-4.svg' },
-          { user_id: '33333333-3333-3333-3333-333333333333', full_name: 'Kabir Rao', primary_skill: 'Acoustic Guitar', teaching_rating: 4.8, profile_image_url: 'svg:Funny Bunny-3.svg' },
-        ];
+  const featuredPeers = useMemo(() => {
+    if (suggestedPeers.length > 0) return suggestedPeers.slice(0, 3);
+    const seen = new Set();
+    const fromListings = [];
+    for (const l of listings) {
+      if (!l.provider_id || l.provider_id === localUserId || seen.has(l.provider_id)) continue;
+      seen.add(l.provider_id);
+      fromListings.push({
+        user_id: l.provider_id,
+        full_name: l.provider_name || 'Peer Mentor',
+        primary_skill: l.skill_name || l.title,
+        teaching_rating: l.teaching_rating,
+        profile_image_url: l.provider_avatar,
+      });
+      if (fromListings.length >= 3) break;
+    }
+    return fromListings;
+  }, [suggestedPeers, listings, localUserId]);
 
   const mapStatusToCol = (status) => {
     if (status === 'REQUESTED') return 0;
@@ -966,20 +1110,29 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
   };
 
   const filteredBookings = useMemo(() => {
+    const q = bookingSearch.trim().toLowerCase();
     return bookings.filter((b) => {
       if (mapStatusToCol(b.status) === -1) return false;
       if (bookingRoleFilter !== 'ALL' && b.role !== bookingRoleFilter) return false;
+      if (q) {
+        const hay = `${b.listing_title || ''} ${b.skill_name || ''} ${b.teacher_name || ''} ${b.learner_name || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
       return true;
     });
-  }, [bookings, bookingRoleFilter]);
+  }, [bookings, bookingRoleFilter, bookingSearch]);
 
-  const completedCount =
-    bookings.filter((b) => b.status === 'COMPLETED').length +
-    (liveOverview?.stats?.completed_sessions || 0);
+  const completedCount = Math.max(
+    bookings.filter((b) => b.status === 'COMPLETED').length,
+    liveOverview?.stats?.completed_sessions || 0
+  );
   const activeCount = bookings.filter((b) =>
     ['REQUESTED', 'ACCEPTED', 'ACTIVE', 'TRIAL_ACTIVE'].includes(b.status)
   ).length;
-  const totalSkillsCount = teachSkills.length + learnSkills.length || 6;
+  const totalSkillsCount = teachSkills.length + learnSkills.length;
+  const upcomingBookings = bookings.filter((b) =>
+    ['REQUESTED', 'ACCEPTED', 'ACTIVE', 'TRIAL_ACTIVE'].includes(b.status)
+  );
 
   const calendarCells = [
     { d: 31, muted: true }, { d: 1 }, { d: 2 }, { d: 3 }, { d: 4 }, { d: 5 }, { d: 6 },
@@ -1009,65 +1162,70 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
       {/* ============================================================
           LEFT DARK ROUNDED SIDEBAR RAIL (Desktop)
          ============================================================ */}
-      <aside className="hidden md:flex flex-col justify-between w-24 lg:w-28 bg-[#111318] dark:bg-[#12141c] text-white rounded-[2rem] py-7 px-3 shrink-0 sticky top-5 h-[calc(100vh-2.5rem)] shadow-2xl shadow-black/15 border border-white/5">
-        <div className="flex flex-col items-center gap-2">
+      <aside className="hidden md:flex flex-col items-center w-[88px] lg:w-24 bg-[#111318] dark:bg-[#12141c] text-white rounded-[2rem] py-5 px-2.5 shrink-0 sticky top-5 h-[calc(100dvh-2.5rem)] max-h-[calc(100dvh-2.5rem)] overflow-hidden shadow-2xl shadow-black/15 border border-white/5 gap-3">
+        {/* Top Brand */}
+        <div className="flex flex-col items-center gap-1.5 shrink-0 w-full pb-2 border-b border-white/10">
           <button
             type="button"
             onClick={() => setActiveTab('home')}
-            className="w-12 h-12 rounded-2xl bg-white/10 hover:bg-white/15 flex items-center justify-center p-2 transition cursor-pointer"
+            className="w-11 h-11 rounded-2xl bg-white/10 hover:bg-white/15 flex items-center justify-center p-2 transition cursor-pointer"
             title="Gyaan2Gain Home"
           >
             <img src={logoDark} alt="Gyaan2Gain" className="w-full h-full object-contain" />
           </button>
-          <span className="text-[10px] font-extrabold tracking-widest uppercase text-white/80">
+          <span className="text-[10px] font-extrabold tracking-widest uppercase text-white/80 leading-none">
             G2G
           </span>
         </div>
 
-        <nav className="flex flex-col items-center gap-4 my-auto">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className="group flex flex-col items-center gap-1.5 w-full cursor-pointer"
-              >
-                <div
-                  className={`w-12 h-12 rounded-full flex items-center justify-center transition-all duration-200 ${
-                    isActive
-                      ? 'bg-white text-[#111318] shadow-lg scale-105'
-                      : 'text-gray-400 hover:text-white hover:bg-white/10'
-                  }`}
+        {/* Scroll-Safe Centered Nav Rail */}
+        <nav className="flex-1 min-h-0 w-full overflow-y-auto flex flex-col items-center [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="my-auto flex flex-col items-center gap-3 w-full py-1">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className="group flex flex-col items-center justify-center gap-1.5 w-full cursor-pointer"
                 >
-                  <Icon className="w-5 h-5" strokeWidth={isActive ? 2.4 : 2} />
-                </div>
-                <span
-                  className={`text-[11px] font-semibold tracking-wide transition-colors ${
-                    isActive ? 'text-white' : 'text-gray-400 group-hover:text-gray-200'
-                  }`}
-                >
-                  {item.label}
-                </span>
-              </button>
-            );
-          })}
+                  <div
+                    className={`w-11 h-11 rounded-full flex items-center justify-center transition-all duration-200 ${
+                      isActive
+                        ? 'bg-white text-[#111318] shadow-lg'
+                        : 'text-gray-400 hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    <Icon className="w-5 h-5" strokeWidth={isActive ? 2.4 : 2} />
+                  </div>
+                  <span
+                    className={`text-[10px] font-semibold tracking-wide leading-none whitespace-nowrap transition-colors ${
+                      isActive ? 'text-white' : 'text-gray-400 group-hover:text-gray-200'
+                    }`}
+                  >
+                    {item.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </nav>
 
-        <div className="flex flex-col items-center gap-4">
-          <ThemeToggle />
+        {/* Bottom Controls */}
+        <div className="flex flex-col items-center gap-3 shrink-0 w-full pt-3 border-t border-white/10">
+          <ThemeToggle className="w-11! h-11! bg-white/10! border-white/15! text-white! hover:bg-white/20!" />
           <button
             type="button"
             onClick={onLogout}
-            className="flex flex-col items-center gap-1 text-gray-400 hover:text-rose-400 transition-colors cursor-pointer"
+            className="flex flex-col items-center justify-center gap-1 w-full text-gray-400 hover:text-rose-400 transition-colors cursor-pointer"
             title="Logout"
           >
             <div className="w-11 h-11 rounded-full hover:bg-rose-500/15 flex items-center justify-center">
               <LogOut className="w-5 h-5" />
             </div>
-            <span className="text-[10px] font-semibold">Logout</span>
+            <span className="text-[10px] font-semibold leading-none">Logout</span>
           </button>
         </div>
       </aside>
@@ -1078,34 +1236,35 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
       <div className="flex-1 min-w-0 flex flex-col gap-5 max-w-[1440px] mx-auto">
         
         {/* Top Greeting, Search & "+ Offer a Skill" CTA Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-4 px-1 pt-1">
-          <div className="flex items-center gap-3">
+        <header className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 px-1 pt-1">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <img
               src={isDark ? logoDark : logoLight}
               alt="Gyaan2Gain"
-              className="md:hidden h-8 w-auto object-contain"
+              className="md:hidden h-7 sm:h-8 w-auto object-contain shrink-0"
             />
-            <div>
-              <h1 className="text-xl sm:text-2xl md:text-[1.7rem] font-normal text-slate-800 dark:text-gray-200 tracking-tight">
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-2xl md:text-[1.7rem] font-normal text-slate-800 dark:text-gray-200 tracking-tight truncate">
                 Welcome back! <span className="font-extrabold text-slate-950 dark:text-white">{displayName}</span>
               </h1>
-              <p className="hidden sm:block text-xs text-slate-500 dark:text-gray-400 mt-0.5">
+              <p className="hidden sm:block text-xs text-slate-500 dark:text-gray-400 mt-0.5 truncate">
                 Peer-to-peer skill exchange · Learn by doing, mentor what you know.
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 sm:gap-3 ml-auto">
+          <div className="flex items-center gap-2 sm:gap-3 ml-auto shrink-0">
             <button
               type="button"
               onClick={() => setCreateListingOpen(true)}
-              className="px-4 py-2.5 rounded-full bg-teal-400 hover:bg-teal-300 text-slate-950 font-extrabold text-xs sm:text-sm flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+              className="px-3 sm:px-4 py-2 sm:py-2.5 rounded-full bg-teal-400 hover:bg-teal-300 text-slate-950 font-extrabold text-xs sm:text-sm flex items-center gap-1.5 shadow-sm transition cursor-pointer shrink-0"
             >
-              <Plus className="w-4 h-4" strokeWidth={2.8} />
-              <span>Offer a Skill</span>
+              <Plus className="w-4 h-4 shrink-0" strokeWidth={2.8} />
+              <span className="hidden xs:inline sm:inline">Offer a Skill</span>
+              <span className="sm:hidden">Offer</span>
             </button>
 
-            <div className="relative hidden lg:block w-64">
+            <div className="relative hidden lg:block w-56 xl:w-64">
               <input
                 type="text"
                 value={globalSearch}
@@ -1123,7 +1282,7 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
               <ThemeToggle />
             </div>
 
-            {/* Notification Bell + Role-Specific Settlement Alerts Popover */}
+            {/* Notification Bell + Fully Responsive Alerts Panel */}
             <div className="relative">
               <button
                 type="button"
@@ -1145,97 +1304,116 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
 
               <AnimatePresence>
                 {notifOpen && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 8, scale: 0.96 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 8, scale: 0.96 }}
-                    className="absolute right-0 mt-2 w-80 sm:w-96 rounded-3xl bg-white dark:bg-[#141720] border border-slate-200 dark:border-white/15 shadow-2xl p-4 z-50 space-y-3"
-                  >
-                    <div className="flex items-center justify-between px-1">
-                      <span className="text-sm font-extrabold text-slate-950 dark:text-white">
-                        Notifications & Alerts
-                      </span>
-                      {notifications.some((n) => !n.is_read) && (
-                        <button
-                          type="button"
-                          onClick={handleMarkAllRead}
-                          className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
-                        >
-                          Mark all read
-                        </button>
-                      )}
-                    </div>
-
-                    {bookings
-                      .filter(
-                        (b) =>
-                          b.status === 'COMPLETED' &&
-                          (b.payment_status !== 'CONFIRMED' || !b.has_reviewed)
-                      )
-                      .map((bk) => {
-                        const isTeacher = bk.role === 'TEACHER';
-                        return (
-                          <div
-                            key={`pending-${bk.booking_id}`}
-                            className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 space-y-2"
+                  <>
+                    <motion.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      onClick={() => setNotifOpen(false)}
+                      className="fixed inset-0 z-40 bg-black/25 sm:bg-transparent backdrop-blur-[1px] sm:backdrop-blur-none"
+                    />
+                    <motion.div
+                      initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 8, scale: 0.96 }}
+                      className="fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 max-h-[75dvh] flex flex-col rounded-3xl bg-white dark:bg-[#141720] border border-slate-200 dark:border-white/15 shadow-2xl p-4 z-50 gap-3 overflow-hidden"
+                    >
+                      <div className="flex items-center justify-between px-1 shrink-0">
+                        <span className="text-sm font-extrabold text-slate-950 dark:text-white">
+                          Notifications & Alerts
+                        </span>
+                        <div className="flex items-center gap-2">
+                          {notifications.some((n) => !n.is_read) && (
+                            <button
+                              type="button"
+                              onClick={handleMarkAllRead}
+                              className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                            >
+                              Mark all read
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setNotifOpen(false)}
+                            className="sm:hidden w-7 h-7 rounded-full bg-slate-100 dark:bg-white/10 flex items-center justify-center text-slate-500 dark:text-gray-300 cursor-pointer"
+                            aria-label="Close notifications"
                           >
-                            <p className="text-xs font-extrabold text-amber-800 dark:text-amber-200">
-                              {isTeacher
-                                ? `Session Ended · Confirm Payment & Rate Learner (${bk.learner_name})`
-                                : `Session Ended · Log Payment & Rate Mentor (${bk.teacher_name})`}
-                            </p>
-                            <div className="flex gap-2">
-                              {bk.payment_status !== 'CONFIRMED' && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setNotifOpen(false);
-                                    setSettlementModal({ booking: bk, step: 'payment' });
-                                  }}
-                                  className="px-3 py-1 rounded-full bg-teal-400 text-slate-950 text-[11px] font-extrabold cursor-pointer"
-                                >
-                                  {isTeacher ? 'Confirm Receipt' : 'Log Payment'}
-                                </button>
-                              )}
-                              {!bk.has_reviewed && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setNotifOpen(false);
-                                    setSettlementModal({ booking: bk, step: 'review' });
-                                  }}
-                                  className="px-3 py-1 rounded-full bg-[#111318] dark:bg-indigo-600 text-white text-[11px] font-bold cursor-pointer"
-                                >
-                                  Rate {isTeacher ? 'Learner' : 'Mentor'}
-                                </button>
-                              )}
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex-1 min-h-0 overflow-y-auto space-y-2.5 pr-0.5">
+                        {bookings
+                          .filter(
+                            (b) =>
+                              b.status === 'COMPLETED' &&
+                              (b.payment_status !== 'CONFIRMED' || !b.has_reviewed)
+                          )
+                          .map((bk) => {
+                            const isTeacher = bk.role === 'TEACHER';
+                            return (
+                              <div
+                                key={`pending-${bk.booking_id}`}
+                                className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 space-y-2"
+                              >
+                                <p className="text-xs font-extrabold text-amber-800 dark:text-amber-200">
+                                  {isTeacher
+                                    ? `Session Ended · Confirm Payment & Rate Learner (${bk.learner_name})`
+                                    : `Session Ended · Log Payment & Rate Mentor (${bk.teacher_name})`}
+                                </p>
+                                <div className="flex flex-wrap gap-2">
+                                  {bk.payment_status !== 'CONFIRMED' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setNotifOpen(false);
+                                        setSettlementModal({ booking: bk, step: 'payment' });
+                                      }}
+                                      className="px-3 py-1 rounded-full bg-teal-400 text-slate-950 text-[11px] font-extrabold cursor-pointer"
+                                    >
+                                      {isTeacher ? 'Confirm Receipt' : 'Log Payment'}
+                                    </button>
+                                  )}
+                                  {!bk.has_reviewed && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setNotifOpen(false);
+                                        setSettlementModal({ booking: bk, step: 'review' });
+                                      }}
+                                      className="px-3 py-1 rounded-full bg-[#111318] dark:bg-indigo-600 text-white text-[11px] font-bold cursor-pointer"
+                                    >
+                                      Rate {isTeacher ? 'Learner' : 'Mentor'}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+
+                        {notifications.length === 0 ? (
+                          <p className="text-xs text-slate-400 text-center py-6">
+                            No recent notifications.
+                          </p>
+                        ) : (
+                          notifications.map((n) => (
+                            <div
+                              key={n.notification_id}
+                              className={`p-3 rounded-2xl text-xs border ${
+                                n.is_read
+                                  ? 'bg-[#f8f8f6] dark:bg-white/[0.02] border-transparent opacity-75'
+                                  : 'bg-indigo-500/10 border-indigo-500/20'
+                              }`}
+                            >
+                              <p className="font-extrabold text-slate-900 dark:text-white">{n.title}</p>
+                              <p className="text-slate-600 dark:text-gray-300 mt-0.5">{n.message}</p>
                             </div>
-                          </div>
-                        );
-                      })}
-
-                    <div className="max-h-60 overflow-y-auto space-y-2">
-                      {notifications.length === 0 ? (
-                        <p className="text-xs text-slate-400 text-center py-6">
-                          No recent notifications.
-                        </p>
-                      ) : (
-                        notifications.map((n) => (
-                          <div
-                            key={n.notification_id}
-                            className={`p-3 rounded-2xl text-xs border ${
-                              n.is_read
-                                ? 'bg-[#f8f8f6] dark:bg-white/[0.02] border-transparent opacity-75'
-                                : 'bg-indigo-500/10 border-indigo-500/20'
-                            }`}
-                          >
-                            <p className="font-extrabold text-slate-900 dark:text-white">{n.title}</p>
-                            <p className="text-slate-600 dark:text-gray-300 mt-0.5">{n.message}</p>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </motion.div>
+                          ))
+                        )}
+                      </div>
+                    </motion.div>
+                  </>
                 )}
               </AnimatePresence>
             </div>
@@ -1243,18 +1421,28 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
             <button
               type="button"
               onClick={() => setActiveTab('profile')}
-              className="flex items-center gap-2.5 pl-3 pr-1.5 py-1 rounded-full bg-white dark:bg-[#141720] border border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 transition shadow-sm cursor-pointer"
+              className="flex items-center gap-2 sm:gap-2.5 pl-1.5 sm:pl-3 pr-1.5 py-1 rounded-full bg-white dark:bg-[#141720] border border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 transition shadow-sm cursor-pointer"
             >
               <span className="hidden xl:block text-xs font-bold text-slate-800 dark:text-gray-200 max-w-[110px] truncate">
                 {displayName}
               </span>
-              <div className="w-8 h-8 rounded-full bg-[#e0f2fe] dark:bg-indigo-500/20 overflow-hidden flex items-center justify-center">
+              <div className="w-8 h-8 rounded-full bg-[#e0f2fe] dark:bg-indigo-500/20 overflow-hidden flex items-center justify-center shrink-0">
                 {headerAvatarSrc ? (
                   <img src={headerAvatarSrc} alt="Avatar" className="w-full h-full object-contain" />
                 ) : (
                   <User className="w-4 h-4 text-indigo-600" />
                 )}
               </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={onLogout}
+              className="md:hidden w-10 h-10 rounded-full bg-white dark:bg-[#141720] border border-slate-200/80 dark:border-white/10 flex items-center justify-center text-slate-600 hover:text-rose-500 dark:text-gray-300 transition shadow-sm cursor-pointer"
+              title="Logout"
+              aria-label="Logout"
+            >
+              <LogOut className="w-4 h-4" />
             </button>
           </div>
         </header>
@@ -1272,12 +1460,12 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
               transition={{ duration: 0.22 }}
             >
               {/* ======================================================
-                  1. HOME DASHBOARD (Bento Grid)
+                  1. HOME DASHBOARD (Working Live Widgets Only)
                  ====================================================== */}
               {activeTab === 'home' && (
                 <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-                  <div className="xl:col-span-8 space-y-5">
-                    
+                  <div className="xl:col-span-7 space-y-5">
+                    {/* 3 Live KPI Cards */}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <div
                         onClick={() => setActiveTab('bookings')}
@@ -1322,7 +1510,7 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                             Skills Mapped
                           </span>
                           <span className="w-8 h-8 rounded-full bg-white/70 dark:bg-white/10 flex items-center justify-center text-slate-800 dark:text-fuchsia-200">
-                            <Clock className="w-4 h-4" />
+                            <BookOpen className="w-4 h-4" />
                           </span>
                         </div>
                         <div className="text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight">
@@ -1331,52 +1519,53 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                      <div className="lg:col-span-6 rounded-[1.85rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-5 sm:p-6 space-y-5 shadow-sm">
-                        <div className="flex items-center justify-between">
-                          <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
-                            Select Category
-                          </h2>
-                          <button
-                            type="button"
-                            onClick={() => setActiveTab('search')}
-                            className="w-8 h-8 rounded-full border border-slate-200 dark:border-white/15 flex items-center justify-center text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
-                            title="Explore All Skills"
-                          >
-                            <ArrowUpRight className="w-4 h-4" />
-                          </button>
-                        </div>
+                    {/* Working Category Quick-Filters + Live Skill Listings */}
+                    <div className="rounded-[1.85rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-5 sm:p-6 space-y-5 shadow-sm">
+                      <div className="flex items-center justify-between">
+                        <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+                          Explore Live Skills
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('search')}
+                          className="w-8 h-8 rounded-full border border-slate-200 dark:border-white/15 flex items-center justify-center text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+                          title="Explore All Skills"
+                        >
+                          <ArrowUpRight className="w-4 h-4" />
+                        </button>
+                      </div>
 
-                        <div className="grid grid-cols-3 gap-2.5">
-                          {[
-                            { name: 'Design', bg: 'bg-[#f4f2ee] dark:bg-white/5', icon: Layers },
-                            { name: 'Technology', bg: 'bg-[#e8e7fb] dark:bg-indigo-500/15', icon: BookOpen },
-                            { name: 'Music', bg: 'bg-[#e5f6ea] dark:bg-emerald-500/15', icon: Sparkles },
-                          ].map((cat) => {
-                            const CatIcon = cat.icon;
-                            return (
-                              <button
-                                key={cat.name}
-                                type="button"
-                                onClick={() => {
-                                  setCategory(cat.name);
-                                  setActiveTab('search');
-                                }}
-                                className={`${cat.bg} rounded-2xl p-3 flex flex-col items-center justify-center gap-2 hover:scale-[1.03] transition cursor-pointer`}
-                              >
-                                <div className="w-9 h-9 rounded-xl bg-white dark:bg-[#111318] flex items-center justify-center text-slate-800 dark:text-white shadow-xs">
-                                  <CatIcon className="w-4 h-4" />
-                                </div>
-                                <span className="text-[11px] font-bold text-slate-800 dark:text-gray-200">
-                                  {cat.name}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
+                      <div className="grid grid-cols-3 gap-2.5">
+                        {[
+                          { name: 'Design', bg: 'bg-[#f4f2ee] dark:bg-white/5', icon: Layers },
+                          { name: 'Technology', bg: 'bg-[#e8e7fb] dark:bg-indigo-500/15', icon: BookOpen },
+                          { name: 'Music', bg: 'bg-[#e5f6ea] dark:bg-emerald-500/15', icon: Sparkles },
+                        ].map((cat) => {
+                          const CatIcon = cat.icon;
+                          return (
+                            <button
+                              key={cat.name}
+                              type="button"
+                              onClick={() => {
+                                setCategory(cat.name);
+                                setActiveTab('search');
+                              }}
+                              className={`${cat.bg} rounded-2xl p-3 flex flex-col items-center justify-center gap-2 hover:scale-[1.03] transition cursor-pointer`}
+                            >
+                              <div className="w-9 h-9 rounded-xl bg-white dark:bg-[#111318] flex items-center justify-center text-slate-800 dark:text-white shadow-xs">
+                                <CatIcon className="w-4 h-4" />
+                              </div>
+                              <span className="text-[11px] font-bold text-slate-800 dark:text-gray-200">
+                                {cat.name}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
 
-                        <div className="space-y-3">
-                          {activeCatalog.slice(0, 2).map((item, idx) => (
+                      {visibleSkills.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {visibleSkills.slice(0, 2).map((item, idx) => (
                             <div
                               key={item.listing_id}
                               onClick={() => setSelectedListing(item)}
@@ -1394,7 +1583,7 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                                   {item.title}
                                 </h3>
                                 <p className="text-[11px] font-medium text-slate-600 dark:text-gray-300 truncate">
-                                  {item.trial_available ? '48h Trial Available · ' : ''}
+                                  {item.trial_available ? '48h Trial · ' : ''}
                                   {Number(item.price) === 0
                                     ? 'Peer Exchange'
                                     : `₹${Number(item.price).toFixed(0)}${formatPricingUnit(item.pricing_type)}`}
@@ -1406,189 +1595,78 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                             </div>
                           ))}
                         </div>
-                      </div>
+                      )}
+                    </div>
 
-                      <div className="lg:col-span-6 space-y-5">
-                        <div className="rounded-[1.85rem] bg-[#111318] dark:bg-[#141722] text-white p-5 sm:p-6 shadow-xl border border-white/5">
-                          <div className="flex items-center justify-between mb-4">
-                            <div>
-                              <h2 className="text-base font-extrabold text-white">Exchange Activity</h2>
-                              <p className="text-[11px] text-gray-400">Mentoring vs Learning hours</p>
-                            </div>
-                            <span className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-gray-300">
-                              <SlidersHorizontal className="w-3.5 h-3.5" />
-                            </span>
+                    {/* Real Peer Mentors (Only shown when live mentors exist) */}
+                    {featuredPeers.length > 0 && (
+                      <div className="rounded-[1.85rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-5 sm:p-6 shadow-sm">
+                        <div className="flex items-center justify-between mb-4">
+                          <div>
+                            <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+                              Peer Mentors
+                            </h2>
+                            <p className="text-xs text-slate-500 dark:text-gray-400">
+                              Click any mentor to view their profile and scheduled listings
+                            </p>
                           </div>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('search')}
+                            className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                          >
+                            Discover →
+                          </button>
+                        </div>
 
-                          <div className="flex items-end justify-between gap-2.5 h-36 pt-4 px-1">
-                            {WEEKLY_ACTIVITY_BARS.map((bar) => (
-                              <div key={bar.day} className="flex-1 flex flex-col items-center gap-2 h-full justify-end">
-                                <div className="flex items-end gap-1 h-24 w-full justify-center">
-                                  <div
-                                    className="w-2 rounded-full bg-white/85 transition-all duration-500"
-                                    style={{ height: `${bar.teach}%` }}
-                                  />
-                                  <div
-                                    className={`w-2 rounded-full transition-all duration-500 ${
-                                      bar.highlight ? 'bg-teal-400 shadow-[0_0_12px_rgba(45,212,191,0.6)]' : 'bg-teal-400/80'
-                                    }`}
-                                    style={{ height: `${bar.learn}%` }}
-                                  />
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                          {featuredPeers.map((mentor) => {
+                            const mAvatar = resolveAvatarSrc(mentor.profile_image_url);
+                            return (
+                              <div
+                                key={mentor.user_id}
+                                onClick={() => setPublicMentor({ id: mentor.user_id, fallback: mentor })}
+                                className="rounded-2xl bg-[#f8f8f6] dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/10 p-4 flex items-center gap-3.5 hover:border-indigo-400/50 transition cursor-pointer"
+                              >
+                                <div className="w-12 h-12 rounded-2xl bg-[#e0f2fe] dark:bg-indigo-500/20 overflow-hidden shrink-0 flex items-center justify-center">
+                                  {mAvatar ? (
+                                    <img src={mAvatar} alt={mentor.full_name} className="w-full h-full object-contain" />
+                                  ) : (
+                                    <User className="w-5 h-5 text-indigo-600" />
+                                  )}
                                 </div>
-                                <span className="text-[10px] font-semibold text-gray-400">{bar.day}</span>
+                                <div className="min-w-0">
+                                  <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                                    {mentor.full_name}
+                                  </p>
+                                  <p className="text-xs text-slate-500 dark:text-gray-400 truncate">
+                                    {mentor.primary_skill || 'Skill Mentor'}
+                                  </p>
+                                  {Number(mentor.teaching_rating || 0) > 0 && (
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+                                      ★ {Number(mentor.teaching_rating).toFixed(1)}
+                                    </span>
+                                  )}
+                                </div>
                               </div>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="rounded-[1.85rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-5 sm:p-6 shadow-sm">
-                          <div className="flex items-center justify-between mb-4">
-                            <div>
-                              <span className="text-[11px] font-semibold text-slate-400 block">
-                                Session Schedule
-                              </span>
-                              <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
-                                {selectedDay} December, 2026
-                              </h3>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => setActiveTab('bookings')}
-                              className="w-8 h-8 rounded-full bg-[#111318] dark:bg-indigo-600 text-white flex items-center justify-center cursor-pointer"
-                            >
-                              <ArrowUpRight className="w-4 h-4" />
-                            </button>
-                          </div>
-
-                          <div className="grid grid-cols-7 gap-1 text-center">
-                            {calendarCells.map((cell, idx) => {
-                              const isSelected = !cell.muted && cell.d === selectedDay;
-                              return (
-                                <button
-                                  key={idx}
-                                  type="button"
-                                  disabled={cell.muted}
-                                  onClick={() => setSelectedDay(cell.d)}
-                                  className={`h-8 rounded-xl text-xs font-bold transition cursor-pointer ${
-                                    cell.muted
-                                      ? 'text-slate-300 dark:text-gray-700 cursor-default'
-                                      : isSelected
-                                      ? 'bg-teal-500 text-white shadow-sm'
-                                      : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-white/10'
-                                  }`}
-                                >
-                                  {cell.d}
-                                </button>
-                              );
-                            })}
-                          </div>
+                            );
+                          })}
                         </div>
                       </div>
-                    </div>
-
-                    <div className="rounded-[1.85rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-5 sm:p-6 shadow-sm">
-                      <div className="flex items-center justify-between mb-4">
-                        <div>
-                          <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
-                            Featured Peer Mentors
-                          </h2>
-                          <p className="text-xs text-slate-500 dark:text-gray-400">
-                            Connect directly with verified community members
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (featuredPeers[0]) {
-                              setPublicMentor({ id: featuredPeers[0].user_id, fallback: featuredPeers[0] });
-                            } else {
-                              setActiveTab('search');
-                            }
-                          }}
-                          className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
-                        >
-                          View all →
-                        </button>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                        {featuredPeers.map((mentor) => {
-                          const mAvatar = resolveAvatarSrc(mentor.profile_image_url);
-                          return (
-                            <div
-                              key={mentor.user_id}
-                              onClick={() => setPublicMentor({ id: mentor.user_id, fallback: mentor })}
-                              className="rounded-2xl bg-[#f8f8f6] dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/10 p-4 flex items-center gap-3.5 hover:border-indigo-400/50 transition cursor-pointer"
-                            >
-                              <div className="w-12 h-12 rounded-2xl bg-[#e0f2fe] dark:bg-indigo-500/20 overflow-hidden shrink-0 flex items-center justify-center">
-                                {mAvatar ? (
-                                  <img src={mAvatar} alt={mentor.full_name} className="w-full h-full object-contain" />
-                                ) : (
-                                  <User className="w-5 h-5 text-indigo-600" />
-                                )}
-                              </div>
-                              <div className="min-w-0">
-                                <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
-                                  {mentor.full_name}
-                                </p>
-                                <p className="text-xs text-slate-500 dark:text-gray-400 truncate">
-                                  {mentor.primary_skill || 'Skill Mentor'}
-                                </p>
-                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 mt-1">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> ★ {Number(mentor.teaching_rating || 4.8).toFixed(1)} · Available
-                                </span>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
+                    )}
                   </div>
 
-                  {/* RIGHT SIDEBAR WIDGETS */}
-                  <div className="xl:col-span-4 space-y-5">
-                    <div className="rounded-[1.85rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-5 sm:p-6 space-y-4 shadow-sm">
-                      <div className="flex items-center justify-between">
-                        <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
-                          Your Skill Tracks
-                        </h2>
-                        <button
-                          type="button"
-                          onClick={() => setActiveTab('profile')}
-                          className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
-                        >
-                          Edit
-                        </button>
-                      </div>
-
-                      <div className="space-y-4">
-                        {[
-                          { title: teachSkills[0]?.name || 'Python Programming', pct: 92, barColor: 'bg-teal-500' },
-                          { title: teachSkills[1]?.name || 'App Development', pct: 74, barColor: 'bg-fuchsia-400' },
-                          { title: learnSkills[0]?.name || 'UI/UX Design', pct: 48, barColor: 'bg-indigo-400' },
-                          { title: learnSkills[1]?.name || 'Public Speaking', pct: 85, barColor: 'bg-amber-400' },
-                        ].map((track, idx) => (
-                          <div key={idx} className="flex items-center gap-3.5">
-                            <div className="w-10 h-10 rounded-xl bg-[#111318] text-white flex items-center justify-center shrink-0">
-                              <BookOpen className="w-4 h-4" />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center justify-between text-xs mb-1.5">
-                                <span className="font-bold text-slate-900 dark:text-white truncate">
-                                  {track.title}
-                                </span>
-                                <span className="font-bold text-slate-500 dark:text-gray-400 ml-2">
-                                  {track.pct}%
-                                </span>
-                              </div>
-                              <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-white/10 overflow-hidden">
-                                <div className={`h-full rounded-full ${track.barColor}`} style={{ width: `${track.pct}%` }} />
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
+                  {/* RIGHT COLUMN: Live Interactive Timetable + Upcoming Sessions */}
+                  <div className="xl:col-span-5 space-y-5">
+                    <HomeTimetableWidget
+                      bookings={bookings}
+                      myListings={myListings}
+                      onOpenBookingsTimetable={() => {
+                        setBookingViewMode('timetable');
+                        setActiveTab('bookings');
+                      }}
+                      onSelectListing={(lst) => setSelectedListing(lst)}
+                    />
 
                     <div className="space-y-3">
                       <div className="flex items-center justify-between px-1">
@@ -1600,17 +1678,17 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                           onClick={() => setActiveTab('bookings')}
                           className="text-xs font-bold text-slate-500 hover:text-slate-900 dark:text-gray-400 dark:hover:text-white cursor-pointer"
                         >
-                          Board →
+                          Manage →
                         </button>
                       </div>
 
-                      {bookings.slice(0, 2).length > 0 ? (
-                        bookings.slice(0, 2).map((bk, idx) => (
+                      {upcomingBookings.slice(0, 3).length > 0 ? (
+                        upcomingBookings.slice(0, 3).map((bk, idx) => (
                           <div
                             key={bk.booking_id}
                             onClick={() => setActiveTab('bookings')}
                             className={`rounded-3xl ${
-                              idx === 0 ? 'bg-[#d9ebf4] dark:bg-sky-950/55' : 'bg-[#e2e3f8] dark:bg-indigo-950/55'
+                              idx % 2 === 0 ? 'bg-[#d9ebf4] dark:bg-sky-950/55' : 'bg-[#e2e3f8] dark:bg-indigo-950/55'
                             } p-4 flex items-center gap-3.5 cursor-pointer hover:scale-[1.01] transition-transform`}
                           >
                             <div className="w-11 h-11 rounded-2xl bg-[#111318] text-white flex items-center justify-center shrink-0">
@@ -1636,7 +1714,7 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                           </div>
                           <div>
                             <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                              No sessions booked yet
+                              No upcoming sessions yet
                             </h4>
                             <p className="text-xs text-slate-600 dark:text-sky-200/80">
                               Explore mentors or offer a skill to get started →
@@ -1654,14 +1732,28 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                  ====================================================== */}
               {activeTab === 'search' && (
                 <div className="space-y-6">
-                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white dark:bg-[#141720] rounded-[1.85rem] p-6 border border-slate-200/70 dark:border-white/10">
-                    <div>
-                      <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white">
-                        Discover Peer Mentors & Skills
-                      </h2>
-                      <p className="text-sm text-slate-500 dark:text-gray-400 mt-1">
-                        Book an instant session or evaluate fit with an optional 48-hour trial.
-                      </p>
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white dark:bg-[#141720] rounded-[1.85rem] p-5 sm:p-6 border border-slate-200/70 dark:border-white/10">
+                    <div className="space-y-3">
+                      <div>
+                        <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white">
+                          Discover Peer Mentors & Skills
+                        </h2>
+                        <p className="text-xs sm:text-sm text-slate-500 dark:text-gray-400 mt-1">
+                          Book an instant session or evaluate fit with an optional 48-hour trial.
+                        </p>
+                      </div>
+
+                      {/* Mobile & Tablet Search Input */}
+                      <div className="relative lg:hidden w-full">
+                        <input
+                          type="text"
+                          value={globalSearch}
+                          onChange={(e) => setGlobalSearch(e.target.value)}
+                          placeholder="Search skills, mentors, categories..."
+                          className="w-full pl-4 pr-10 py-2.5 rounded-full bg-[#f4f4f1] dark:bg-white/[0.05] text-xs sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 outline-none focus:ring-2 focus:ring-teal-500/30"
+                        />
+                        <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+                      </div>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
@@ -1704,6 +1796,12 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                         const mentorImg = resolveAvatarSrc(item.provider_avatar);
                         const cardPastel = CARD_PASTELS[idx % CARD_PASTELS.length];
                         const isMine = localUserId && item.provider_id === localUserId;
+                        const maxDaily = getListingDailyLimit(item);
+                        const usedToday = Math.max(
+                          Number(item.today_sessions_count || 0),
+                          dailySessionCounts[item.listing_id] || 0
+                        );
+                        const slotsLeftToday = maxDaily > 0 ? Math.max(0, maxDaily - usedToday) : null;
 
                         return (
                           <SpotlightCard
@@ -1730,6 +1828,9 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                                       48h Trial
                                     </span>
                                   )}
+                                  <span className="px-2.5 py-0.5 rounded-full bg-white/80 dark:bg-white/10 text-slate-700 dark:text-gray-200 text-[10px] font-bold">
+                                    {maxDaily === 0 ? 'Unlimited/day' : `${slotsLeftToday}/${maxDaily} left today`}
+                                  </span>
                                 </div>
                               </div>
 
@@ -1819,40 +1920,97 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
               )}
 
               {/* ======================================================
-                  3. ROLE-AWARE BOOKINGS & 48H TRIAL KANBAN TAB
+                  3. ENHANCED BOOKINGS, TIMETABLE & 48H TRIALS TAB
                  ====================================================== */}
               {activeTab === 'bookings' && (
-                <div className="space-y-6">
-                  <div className="bg-white dark:bg-[#141720] rounded-[1.85rem] p-6 border border-slate-200/70 dark:border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div>
-                      <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white">
-                        Bookings & 48-Hour Trials
-                      </h2>
-                      <p className="text-sm text-slate-500 dark:text-gray-400 mt-1">
-                        Manage sessions where you are learning or mentoring.
-                      </p>
+                <div className="space-y-5">
+                  <div className="bg-white dark:bg-[#141720] rounded-[1.85rem] p-6 border border-slate-200/70 dark:border-white/10 space-y-4">
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                      <div>
+                        <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white">
+                          Bookings & Session Timetable
+                        </h2>
+                        <p className="text-sm text-slate-500 dark:text-gray-400 mt-1">
+                          Switch between Board and Weekly Timetable to manage sessions as a mentor or learner.
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {/* View Switcher: Board vs Interactive Timetable */}
+                        <div className="flex items-center gap-1 bg-[#f4f4f1] dark:bg-white/5 p-1 rounded-full">
+                          {[
+                            { id: 'board', label: 'Board' },
+                            { id: 'timetable', label: 'Timetable' },
+                          ].map((v) => (
+                            <button
+                              key={v.id}
+                              type="button"
+                              onClick={() => setBookingViewMode(v.id)}
+                              className={`px-4 py-1.5 rounded-full text-xs font-extrabold transition cursor-pointer ${
+                                bookingViewMode === v.id
+                                  ? 'bg-teal-400 text-slate-950 shadow-sm'
+                                  : 'text-slate-600 dark:text-gray-400'
+                              }`}
+                            >
+                              {v.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        {/* Role Filter */}
+                        <div className="flex items-center gap-1 bg-[#f4f4f1] dark:bg-white/5 p-1 rounded-full">
+                          {[
+                            { id: 'ALL', label: 'All' },
+                            { id: 'LEARNER', label: 'Learning' },
+                            { id: 'TEACHER', label: 'Teaching' },
+                          ].map((f) => (
+                            <button
+                              key={f.id}
+                              type="button"
+                              onClick={() => setBookingRoleFilter(f.id)}
+                              className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
+                                bookingRoleFilter === f.id
+                                  ? 'bg-[#111318] text-white dark:bg-indigo-600'
+                                  : 'text-slate-600 dark:text-gray-400'
+                              }`}
+                            >
+                              {f.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     </div>
 
-                    <div className="flex items-center gap-2 bg-[#f4f4f1] dark:bg-white/5 p-1 rounded-full">
-                      {[
-                        { id: 'ALL', label: 'All Sessions' },
-                        { id: 'LEARNER', label: 'Learning' },
-                        { id: 'TEACHER', label: 'Teaching' },
-                      ].map((f) => (
-                        <button
-                          key={f.id}
-                          type="button"
-                          onClick={() => setBookingRoleFilter(f.id)}
-                          className={`px-4 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
-                            bookingRoleFilter === f.id
-                              ? 'bg-[#111318] text-white dark:bg-indigo-600'
-                              : 'text-slate-600 dark:text-gray-400'
-                          }`}
-                        >
-                          {f.label}
-                        </button>
-                      ))}
-                    </div>
+                    {/* Quick Search & Live Summary Strip */}
+                    {!isGuest && (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-white/10">
+                        <div className="relative flex-1 max-w-sm">
+                          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            value={bookingSearch}
+                            onChange={(e) => setBookingSearch(e.target.value)}
+                            placeholder="Filter by skill, title, or peer..."
+                            className="w-full pl-10 pr-4 py-2 rounded-full bg-[#f4f4f1] dark:bg-white/[0.05] text-xs font-semibold text-slate-900 dark:text-white outline-none"
+                          />
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-extrabold">
+                          <span className="px-3 py-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                            Requested: {filteredBookings.filter((b) => mapStatusToCol(b.status) === 0).length}
+                          </span>
+                          <span className="px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                            Active: {filteredBookings.filter((b) => mapStatusToCol(b.status) === 1).length}
+                          </span>
+                          <span className="px-3 py-1 rounded-full bg-teal-500/15 text-teal-700 dark:text-teal-300">
+                            Trial: {filteredBookings.filter((b) => mapStatusToCol(b.status) === 2).length}
+                          </span>
+                          <span className="px-3 py-1 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300">
+                            Completed: {filteredBookings.filter((b) => mapStatusToCol(b.status) === 3).length}
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {isGuest ? (
@@ -1870,8 +2028,21 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                     <div className="py-16 flex justify-center">
                       <Loader size={38} />
                     </div>
+                  ) : bookingViewMode === 'timetable' ? (
+                    <BookingsScheduleTimetable
+                      bookings={filteredBookings}
+                      myListings={myListings}
+                      nowMs={nowMs}
+                      formatLiveSessionTimer={formatLiveSessionTimer}
+                      formatTrialCountdown={formatTrialCountdown}
+                      updatingBookingId={updatingBookingId}
+                      onBookingAction={handleBookingAction}
+                      onOpenSettlement={(booking, step) => setSettlementModal({ booking, step })}
+                      onReport={(target) => setReportTarget(target)}
+                      onSelectListing={(lst) => setSelectedListing(lst)}
+                    />
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-5">
                       {BOOKING_COLUMNS.map((name, ci) => {
                         const items = filteredBookings.filter((b) => mapStatusToCol(b.status) === ci);
                         return (
@@ -1895,6 +2066,7 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                                   const peerName = isTeacher ? b.learner_name : b.teacher_name;
                                   const busy = updatingBookingId === b.booking_id;
                                   const isPaymentDone = b.payment_status === 'CONFIRMED';
+                                  const chosenDuration = sessionDurations[b.booking_id] || 60;
 
                                   return (
                                     <motion.div
@@ -1935,6 +2107,23 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                                         <p className="text-xs text-slate-500 dark:text-gray-400 mt-0.5">
                                           with <span className="font-semibold text-slate-700 dark:text-gray-200">{peerName}</span>
                                         </p>
+                                        {b.start_time && (
+                                          <p className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-300 mt-1 flex items-center gap-1">
+                                            <Calendar className="w-3 h-3 shrink-0" />
+                                            {new Date(b.start_time).toLocaleString([], {
+                                              weekday: 'short',
+                                              month: 'short',
+                                              day: 'numeric',
+                                              hour: 'numeric',
+                                              minute: '2-digit',
+                                            })}
+                                          </p>
+                                        )}
+                                        {b.learner_notes && (
+                                          <p className="text-[11px] italic text-slate-500 dark:text-gray-400 mt-1 line-clamp-2">
+                                            “{b.learner_notes}”
+                                          </p>
+                                        )}
                                       </div>
 
                                       <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-white/10 text-xs font-bold">
@@ -1964,24 +2153,59 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                                       </div>
 
                                       {b.status === 'REQUESTED' && isTeacher && (
-                                        <div className="grid grid-cols-2 gap-2 pt-1">
-                                          <button
-                                            type="button"
-                                            disabled={busy}
-                                            onClick={() => handleBookingAction(b.booking_id, 'ACCEPT', { duration_minutes: 60 })}
-                                            className="py-1.5 rounded-xl bg-teal-400 hover:bg-teal-300 text-slate-950 text-xs font-extrabold cursor-pointer"
-                                          >
-                                            Accept & Start
-                                          </button>
-                                          <button
-                                            type="button"
-                                            disabled={busy}
-                                            onClick={() => handleBookingAction(b.booking_id, 'REJECT')}
-                                            className="py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-300 text-xs font-bold cursor-pointer"
-                                          >
-                                            Decline
-                                          </button>
+                                        <div className="space-y-2 pt-1">
+                                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                                            <span className="font-bold text-slate-500 dark:text-gray-400">Duration</span>
+                                            <select
+                                              value={chosenDuration}
+                                              onChange={(e) =>
+                                                setSessionDurations((prev) => ({
+                                                  ...prev,
+                                                  [b.booking_id]: Number(e.target.value),
+                                                }))
+                                              }
+                                              className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#0d101d] border border-slate-200/70 dark:border-white/10 text-xs font-extrabold text-slate-900 dark:text-white outline-none"
+                                            >
+                                              <option value={30}>30 min</option>
+                                              <option value={60}>60 min</option>
+                                              <option value={90}>90 min</option>
+                                              <option value={120}>120 min</option>
+                                            </select>
+                                          </div>
+                                          <div className="grid grid-cols-2 gap-2">
+                                            <button
+                                              type="button"
+                                              disabled={busy}
+                                              onClick={() =>
+                                                handleBookingAction(b.booking_id, 'ACCEPT', {
+                                                  duration_minutes: chosenDuration,
+                                                })
+                                              }
+                                              className="py-1.5 rounded-xl bg-teal-400 hover:bg-teal-300 text-slate-950 text-xs font-extrabold cursor-pointer"
+                                            >
+                                              Accept & Start
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={busy}
+                                              onClick={() => handleBookingAction(b.booking_id, 'REJECT')}
+                                              className="py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-300 text-xs font-bold cursor-pointer"
+                                            >
+                                              Decline
+                                            </button>
+                                          </div>
                                         </div>
+                                      )}
+
+                                      {b.status === 'REQUESTED' && !isTeacher && (
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() => handleBookingAction(b.booking_id, 'CANCEL')}
+                                          className="w-full py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-300 text-xs font-bold cursor-pointer"
+                                        >
+                                          Cancel Request
+                                        </button>
                                       )}
 
                                       {b.status === 'TRIAL_ACTIVE' && (
@@ -2006,14 +2230,24 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                                       )}
 
                                       {(b.status === 'ACCEPTED' || b.status === 'ACTIVE') && (
-                                        <button
-                                          type="button"
-                                          disabled={busy}
-                                          onClick={() => handleBookingAction(b.booking_id, 'COMPLETE')}
-                                          className="w-full py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
-                                        >
-                                          End Session & Settle
-                                        </button>
+                                        <div className="grid grid-cols-3 gap-1.5 pt-1">
+                                          <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => handleBookingAction(b.booking_id, 'COMPLETE')}
+                                            className="col-span-2 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+                                          >
+                                            End & Settle
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => handleBookingAction(b.booking_id, 'CANCEL')}
+                                            className="py-1.5 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-300 text-xs font-bold cursor-pointer"
+                                          >
+                                            Cancel
+                                          </button>
+                                        </div>
                                       )}
 
                                       {b.status === 'COMPLETED' && (
@@ -2070,6 +2304,10 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                   onAvatarUpdated={onAvatarUpdated}
                   onOpenCreateListing={() => setCreateListingOpen(true)}
                   onOpenMentorDrawer={(m) => setPublicMentor(m)}
+                  onListingDeleted={(deletedId) => {
+                    setListings((prev) => prev.filter((l) => l.listing_id !== deletedId));
+                    fetchListings();
+                  }}
                 />
               )}
 
@@ -2101,6 +2339,15 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
       {/* Listing Detail & Booking Request Modal */}
       <ListingBookingModal
         listing={selectedListing}
+        existingBookings={bookings}
+        todaySessionsCount={
+          selectedListing
+            ? Math.max(
+                Number(selectedListing.today_sessions_count || 0),
+                dailySessionCounts[selectedListing.listing_id] || 0
+              )
+            : 0
+        }
         onClose={() => setSelectedListing(null)}
         user={user}
         localUserId={localUserId}
@@ -2145,20 +2392,21 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
       />
 
       {/* Mobile Floating Dark Pill Navigation */}
-      <div className="md:hidden fixed bottom-4 left-1/2 -translate-x-1/2 w-[92%] max-w-sm bg-[#111318] text-white rounded-full shadow-2xl border border-white/10 flex justify-around py-2 px-3 z-50">
+      <div className="md:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 w-[calc(100%-1.5rem)] max-w-md bg-[#111318]/95 backdrop-blur-md text-white rounded-full shadow-2xl border border-white/10 flex justify-around items-center py-2 px-2 z-40">
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
           return (
             <button
               key={item.id}
+              type="button"
               onClick={() => setActiveTab(item.id)}
-              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold transition-all ${
+              className={`flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-full text-[11px] sm:text-xs font-bold transition-all cursor-pointer ${
                 isActive ? 'bg-white text-[#111318]' : 'text-gray-400 hover:text-white'
               }`}
             >
-              <Icon className="w-4 h-4" />
-              {isActive && <span>{item.label}</span>}
+              <Icon className="w-4 h-4 shrink-0" />
+              {isActive && <span className="truncate max-w-[72px]">{item.label}</span>}
             </button>
           );
         })}

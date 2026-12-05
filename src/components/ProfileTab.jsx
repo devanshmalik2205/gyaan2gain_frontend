@@ -7,6 +7,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import Loader from '../ui/Loader.jsx';
 import { useTheme } from '../ui/theme.jsx';
 import { PROFILE_AVATARS, AVATAR_COLLECTIONS, resolveAvatarSrc } from '../utils/profileAvatars.js';
+import { useRealtimeSync, emitSync } from '../utils/useRealtimeSync.js';
 import MyListingsSection from './MyListingsSection.jsx';
 
 const BACKEND_URL = import.meta.env.VITE_API_URL || 'http://localhost:10000';
@@ -27,6 +28,7 @@ export default function ProfileTab({
   onAvatarUpdated,
   onOpenCreateListing,
   onOpenMentorDrawer,
+  onListingDeleted,
 }) {
   const { isDark } = useTheme();
   const isGuest = Boolean(user?.isGuest);
@@ -89,52 +91,54 @@ export default function ProfileTab({
     };
   };
 
-  useEffect(() => {
+  const loadProfileModule = async ({ silent = false } = {}) => {
     if (isGuest || !user) {
-      setLoading(false);
+      if (!silent) setLoading(false);
       return;
     }
 
-    let cancelled = false;
-    async function loadProfileModule() {
-      setLoading(true);
-      try {
-        const headers = await getAuthHeaders();
-        const [profRes, skillsRes] = await Promise.all([
-          fetch(`${BACKEND_URL}/api/profile/me`, { headers }),
-          fetch(`${BACKEND_URL}/api/skills`),
-        ]);
+    if (!silent) setLoading(true);
+    try {
+      const headers = await getAuthHeaders();
+      const [profRes, skillsRes] = await Promise.all([
+        fetch(`${BACKEND_URL}/api/profile/me`, { headers }),
+        fetch(`${BACKEND_URL}/api/skills`),
+      ]);
 
-        if (profRes.ok && !cancelled) {
-          const data = await profRes.json();
-          if (data.profile) {
-            setProfile(data.profile);
-            onAvatarUpdated?.(data.profile.profile_image_url);
-          }
-          setStats(data.stats || { teaching_sessions: 0, learning_sessions: 0, completed_sessions: 0 });
-          setTeachSkills(data.teachSkills || []);
-          setLearnSkills(data.learnSkills || []);
-          setAvailability(data.availability || []);
-          setSuggestedPeers(data.suggestedPeers || []);
-          setRecentReviews(data.recentReviews || []);
+      if (profRes.ok) {
+        const data = await profRes.json();
+        if (data.profile) {
+          setProfile(data.profile);
+          onAvatarUpdated?.(data.profile.profile_image_url);
         }
-
-        if (skillsRes.ok && !cancelled) {
-          const sData = await skillsRes.json();
-          setAllSkills(sData.skills || []);
-        }
-      } catch (err) {
-        console.error('Failed to load profile module:', err);
-      } finally {
-        if (!cancelled) setLoading(false);
+        setStats(data.stats || { teaching_sessions: 0, learning_sessions: 0, completed_sessions: 0 });
+        setTeachSkills(data.teachSkills || []);
+        setLearnSkills(data.learnSkills || []);
+        setAvailability(data.availability || []);
+        setSuggestedPeers(data.suggestedPeers || []);
+        setRecentReviews(data.recentReviews || []);
       }
-    }
 
+      if (skillsRes.ok) {
+        const sData = await skillsRes.json();
+        setAllSkills(sData.skills || []);
+      }
+    } catch (err) {
+      if (!silent) console.error('Failed to load profile module:', err);
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  };
+
+  useEffect(() => {
     loadProfileModule();
-    return () => {
-      cancelled = true;
-    };
   }, [user, isGuest]);
+
+  useRealtimeSync(() => loadProfileModule({ silent: true }), {
+    topics: ['profile', 'bookings', 'listings'],
+    intervalMs: 8000,
+    enabled: !isGuest && Boolean(user),
+  });
 
   const filteredSkillSuggestions = useMemo(() => {
     const q = skillQuery.trim().toLowerCase();
@@ -186,6 +190,7 @@ export default function ProfileTab({
       }
       setProfile((prev) => ({ ...prev, ...data.profile }));
       onAvatarUpdated?.(data.profile.profile_image_url);
+      emitSync(['profile']);
       setBannerMsg({ type: 'success', text: 'Profile updated successfully.' });
       setSubTab('skills');
     } catch (err) {
@@ -215,6 +220,7 @@ export default function ProfileTab({
           }),
         });
         setBannerMsg({ type: 'success', text: 'Character avatar updated!' });
+        emitSync(['profile']);
       } catch (err) {
         console.error('Avatar save failed:', err);
       }
@@ -254,6 +260,7 @@ export default function ProfileTab({
         setLearnSkills(refreshed.learnSkills || []);
       }
       setSkillQuery('');
+      emitSync(['profile']);
     } catch (err) {
       setBannerMsg({ type: 'error', text: err.message });
     } finally {
@@ -271,6 +278,7 @@ export default function ProfileTab({
       if (res.ok) {
         setTeachSkills((prev) => prev.filter((s) => s.id !== userSkillRowId));
         setLearnSkills((prev) => prev.filter((s) => s.id !== userSkillRowId));
+        emitSync(['profile']);
       }
     } catch (err) {
       console.error('Remove skill error:', err);
@@ -329,7 +337,7 @@ export default function ProfileTab({
           Sign in to customize your Profile
         </h2>
         <p className="text-slate-600 dark:text-gray-400 text-base max-w-md mx-auto">
-          Choose your character avatar, showcase the skills you teach and want to learn, and set your weekly availability hours.
+          Choose your character avatar, showcase the skills you teach and want to learn, and schedule your mentoring sessions.
         </p>
         <button
           type="button"
@@ -354,7 +362,6 @@ export default function ProfileTab({
   const subTabs = [
     { id: 'skills', label: `Skills (${teachSkills.length + learnSkills.length})` },
     { id: 'listings', label: 'My Listings' },
-    { id: 'availability', label: `Availability (${availability.length})` },
     { id: 'reviews', label: `Reviews (${recentReviews.length})` },
     { id: 'edit', label: 'Edit Profile' },
   ];
@@ -534,7 +541,7 @@ export default function ProfileTab({
             RIGHT COLUMN (7 cols): Segmented Tabs + Interactive Management
            ============================================================ */}
         <div className="lg:col-span-7 space-y-5">
-          <div className="rounded-[1.75rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-2 flex gap-1.5 overflow-x-auto shadow-sm">
+          <div className="rounded-[1.75rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-2 flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden shadow-sm">
             {subTabs.map((t) => {
               const active = subTab === t.id;
               return (
@@ -558,6 +565,7 @@ export default function ProfileTab({
             <MyListingsSection
               user={user}
               onOpenCreateListing={onOpenCreateListing}
+              onListingDeleted={onListingDeleted}
               onToast={(msg) => setBannerMsg({ type: 'success', text: msg })}
             />
           )}
@@ -695,97 +703,6 @@ export default function ProfileTab({
                     )}
                   </div>
                 </div>
-              </div>
-            </div>
-          )}
-
-          {subTab === 'availability' && (
-            <div className="rounded-[2rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-6 sm:p-8 space-y-6 shadow-sm">
-              <div>
-                <h2 className="text-xl font-extrabold text-slate-950 dark:text-white">
-                  Weekly Teaching Availability
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-500 dark:text-gray-400">
-                  Add recurring time slots so learners can book sessions or 48h trials with you.
-                </p>
-              </div>
-
-              <form onSubmit={handleAddSlot} className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                <select
-                  value={newSlot.day_of_week}
-                  onChange={(e) => setNewSlot({ ...newSlot, day_of_week: Number(e.target.value) })}
-                  className="px-4 py-3 rounded-2xl bg-[#f4f4f1] dark:bg-[#0d101d] text-sm font-bold text-slate-900 dark:text-white outline-none"
-                >
-                  {DAYS.map((d) => (
-                    <option key={d.value} value={d.value}>
-                      {d.label}
-                    </option>
-                  ))}
-                </select>
-
-                <input
-                  type="time"
-                  required
-                  value={newSlot.start_time}
-                  onChange={(e) => setNewSlot({ ...newSlot, start_time: e.target.value })}
-                  className="px-4 py-3 rounded-2xl bg-[#f4f4f1] dark:bg-white/[0.05] text-sm font-bold text-slate-900 dark:text-white outline-none"
-                />
-
-                <input
-                  type="time"
-                  required
-                  value={newSlot.end_time}
-                  onChange={(e) => setNewSlot({ ...newSlot, end_time: e.target.value })}
-                  className="px-4 py-3 rounded-2xl bg-[#f4f4f1] dark:bg-white/[0.05] text-sm font-bold text-slate-900 dark:text-white outline-none"
-                />
-
-                <button
-                  type="submit"
-                  disabled={addingSlot}
-                  className="px-5 py-3 rounded-2xl bg-teal-400 hover:bg-teal-300 text-slate-950 text-sm font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" /> Add Slot
-                </button>
-              </form>
-
-              <div className="space-y-3 pt-2">
-                {availability.length === 0 ? (
-                  <div className="py-10 text-center rounded-2xl border border-dashed border-slate-300 dark:border-white/15 text-sm text-slate-500">
-                    No weekly availability slots added yet.
-                  </div>
-                ) : (
-                  availability.map((slot, idx) => {
-                    const blockStyles = [
-                      'bg-[#ebe3f8] text-slate-950 dark:bg-purple-500/20 dark:text-white',
-                      'bg-[#111318] text-white dark:bg-[#1e2230]',
-                      'bg-[#f3efe2] text-slate-950 dark:bg-amber-500/20 dark:text-white',
-                    ];
-                    const style = blockStyles[idx % blockStyles.length];
-                    return (
-                      <div
-                        key={slot.availability_id}
-                        className={`${style} rounded-2xl px-5 py-4 flex items-center justify-between transition`}
-                      >
-                        <div>
-                          <span className="text-xs font-extrabold uppercase tracking-wider opacity-75">
-                            {DAYS.find((d) => d.value === slot.day_of_week)?.label}
-                          </span>
-                          <p className="text-base font-extrabold mt-0.5">
-                            {slot.start_time} – {slot.end_time}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteSlot(slot.availability_id)}
-                          className="p-2 rounded-xl hover:bg-red-500/20 text-rose-500 transition cursor-pointer"
-                          title="Delete slot"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    );
-                  })
-                )}
               </div>
             </div>
           )}

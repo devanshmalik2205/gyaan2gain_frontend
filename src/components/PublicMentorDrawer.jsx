@@ -7,6 +7,8 @@ import { motion, AnimatePresence } from 'motion/react';
 import Loader from '../ui/Loader.jsx';
 import { resolveAvatarSrc } from '../utils/profileAvatars.js';
 import { formatPricingUnit } from './MarketplaceModals.jsx';
+import { getListingSchedule, formatTime12h } from '../utils/listingLimits.js';
+import { useRealtimeSync } from '../utils/useRealtimeSync.js';
 
 const BACKEND_URL = import.meta.env.VITE_API_URL || 'http://localhost:10000';
 const DAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -21,32 +23,34 @@ export default function PublicMentorDrawer({
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
+  const loadPublicProfile = async ({ silent = false } = {}) => {
     if (!mentorId) {
       setData(null);
       return;
     }
-
-    let cancelled = false;
-    setLoading(true);
-    (async () => {
-      try {
-        const res = await fetch(`${BACKEND_URL}/api/users/${mentorId}/public-profile`);
-        if (res.ok && !cancelled) {
-          const json = await res.json();
-          setData(json);
-        }
-      } catch (err) {
-        console.warn('Public profile fetch skipped:', err);
-      } finally {
-        if (!cancelled) setLoading(false);
+    if (!silent) setLoading(true);
+    try {
+      const res = await fetch(`${BACKEND_URL}/api/users/${mentorId}/public-profile`);
+      if (res.ok) {
+        const json = await res.json();
+        setData(json);
       }
-    })();
+    } catch (err) {
+      if (!silent) console.warn('Public profile fetch skipped:', err);
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  };
 
-    return () => {
-      cancelled = true;
-    };
+  useEffect(() => {
+    loadPublicProfile();
   }, [mentorId]);
+
+  useRealtimeSync(() => loadPublicProfile({ silent: true }), {
+    topics: ['profile', 'listings', 'bookings'],
+    intervalMs: 10000,
+    enabled: Boolean(mentorId),
+  });
 
   if (!mentorId) return null;
 
@@ -73,7 +77,7 @@ export default function PublicMentorDrawer({
           exit={{ x: '100%' }}
           transition={{ type: 'spring', stiffness: 320, damping: 32 }}
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-xl h-full bg-white dark:bg-[#141720] border-l border-slate-200 dark:border-white/10 p-6 sm:p-8 overflow-y-auto shadow-2xl space-y-6"
+          className="w-full sm:max-w-lg md:max-w-xl h-[100dvh] bg-white dark:bg-[#141720] border-l border-slate-200 dark:border-white/10 p-5 sm:p-8 overflow-y-auto shadow-2xl space-y-6"
         >
           {/* Top Bar */}
           <div className="flex items-center justify-between">
@@ -209,65 +213,59 @@ export default function PublicMentorDrawer({
                 </div>
               )}
 
-              {/* Weekly Availability */}
-              <div>
-                <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1.5 mb-2">
-                  <Clock className="w-3.5 h-3.5 text-emerald-500" /> Weekly Teaching Availability
-                </h3>
-                {availability.length === 0 ? (
-                  <p className="text-xs text-slate-500">Flexible schedule — coordinate after requesting.</p>
-                ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {availability.map((slot) => (
-                      <span
-                        key={slot.availability_id}
-                        className="px-3 py-1.5 rounded-xl bg-[#f4f4f1] dark:bg-white/[0.06] text-xs font-bold text-slate-800 dark:text-gray-200"
-                      >
-                        {DAYS_SHORT[slot.day_of_week]} · {slot.start_time}–{slot.end_time}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-
               {/* Active Service Listings by this Mentor */}
               {listings.length > 0 && (
                 <div className="space-y-2.5">
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                    Active Service Listings ({listings.length})
+                    Active Service Listings & Schedules ({listings.length})
                   </h3>
-                  {listings.map((lst) => (
-                    <div
-                      key={lst.listing_id}
-                      onClick={() => {
-                        onClose();
-                        onSelectListing?.({
-                          ...lst,
-                          provider_name: profile.full_name,
-                          provider_city: profile.city,
-                          provider_avatar: profile.profile_image_url,
-                          teaching_rating: profile.teaching_rating,
-                          availability,
-                        });
-                      }}
-                      className="p-4 rounded-2xl bg-[#ebe3f8]/60 dark:bg-indigo-500/15 hover:brightness-95 transition flex items-center justify-between gap-3 cursor-pointer"
-                    >
-                      <div className="min-w-0">
-                        <h4 className="text-sm font-extrabold text-slate-950 dark:text-white truncate">
-                          {lst.title}
-                        </h4>
-                        <p className="text-xs text-slate-600 dark:text-gray-300">
-                          {Number(lst.price) === 0
-                            ? 'Peer Exchange'
-                            : `₹${Number(lst.price).toFixed(0)}${formatPricingUnit(lst.pricing_type)}`}
-                          {lst.trial_available ? ' · 48h Trial' : ''}
-                        </p>
+                  {listings.map((lst) => {
+                    const slots = getListingSchedule(lst);
+                    return (
+                      <div
+                        key={lst.listing_id}
+                        onClick={() => {
+                          onClose();
+                          onSelectListing?.({
+                            ...lst,
+                            provider_name: profile.full_name,
+                            provider_city: profile.city,
+                            provider_avatar: profile.profile_image_url,
+                            teaching_rating: profile.teaching_rating,
+                            availability,
+                          });
+                        }}
+                        className="p-4 rounded-2xl bg-[#ebe3f8]/60 dark:bg-indigo-500/15 hover:brightness-95 transition flex items-center justify-between gap-3 cursor-pointer"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <h4 className="text-sm font-extrabold text-slate-950 dark:text-white truncate">
+                            {lst.title}
+                          </h4>
+                          <p className="text-xs text-slate-600 dark:text-gray-300">
+                            {Number(lst.price) === 0
+                              ? 'Peer Exchange'
+                              : `₹${Number(lst.price).toFixed(0)}${formatPricingUnit(lst.pricing_type)}`}
+                            {lst.trial_available ? ' · 48h Trial' : ''}
+                          </p>
+                          {slots.length > 0 && (
+                            <div className="flex flex-wrap gap-1 pt-0.5">
+                              {slots.slice(0, 3).map((s) => (
+                                <span
+                                  key={s.id}
+                                  className="px-2 py-0.5 rounded-full bg-white/80 dark:bg-white/10 text-[10px] font-bold text-slate-700 dark:text-gray-200"
+                                >
+                                  {new Date(`${s.date}T00:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric' })} · {formatTime12h(s.start_time)}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <span className="w-8 h-8 rounded-full bg-[#111318] text-white flex items-center justify-center shrink-0">
+                          <ArrowUpRight className="w-4 h-4" />
+                        </span>
                       </div>
-                      <span className="w-8 h-8 rounded-full bg-[#111318] text-white flex items-center justify-center shrink-0">
-                        <ArrowUpRight className="w-4 h-4" />
-                      </span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 
