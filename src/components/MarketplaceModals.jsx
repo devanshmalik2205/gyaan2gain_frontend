@@ -714,6 +714,21 @@ export function ListingBookingModal({
     setError('');
     try {
       const token = await user.getIdToken();
+      const startIso = startTime ? new Date(startTime).toISOString() : null;
+      let matchedSlotEndIso = null;
+      if (startTime && scheduleSlots.length > 0) {
+        const [dPart, tPart] = String(startTime).split('T');
+        const matched = scheduleSlots.find(
+          (s) => s.date === dPart && String(s.start_time || '').slice(0, 5) === String(tPart || '').slice(0, 5)
+        );
+        if (matched?.end_time) {
+          const endDt = new Date(`${matched.date}T${String(matched.end_time).slice(0, 5)}:00`);
+          if (!Number.isNaN(endDt.getTime())) {
+            matchedSlotEndIso = endDt.toISOString();
+          }
+        }
+      }
+
       const res = await fetch(`${BACKEND_URL}/api/bookings`, {
         method: 'POST',
         headers: {
@@ -723,10 +738,12 @@ export function ListingBookingModal({
         body: JSON.stringify({
           listing_id: listing.listing_id,
           booking_type: bookingType,
-          start_time: startTime ? new Date(startTime).toISOString() : null,
+          start_time: startIso,
           learner_notes: encodeMetaTag(notes, {
             phone: studentPhone.trim(),
             email: studentEmail.trim() || '',
+            ...(startIso ? { slotStart: startIso } : {}),
+            ...(matchedSlotEndIso ? { slotEnd: matchedSlotEndIso } : {}),
           }),
           learner_phone: studentPhone.trim(),
           learner_email: studentEmail.trim() || null,

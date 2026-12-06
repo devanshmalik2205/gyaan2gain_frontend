@@ -714,15 +714,23 @@ function formatLiveSessionTimer(bookingOrEndTime, nowMs, listingsList = []) {
     ? getBookingWindow(bookingOrEndTime, listingsList)
     : { startMs: null, endMs: bookingOrEndTime ? new Date(bookingOrEndTime).getTime() : null };
 
-  // 1. Scheduled in the future — wait until scheduled start_time before starting timer
+  // 1. Scheduled in the future — timer does NOT start until the slot's scheduled date & time
   if (startMs && nowMs < startMs) {
+    const sameDay = getLocalDateKey(startMs) === getLocalDateKey(nowMs);
+    if (!sameDay) {
+      const dateStr = new Date(startMs).toLocaleString([], {
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      });
+      return { phase: 'scheduled', label: `Scheduled · ${dateStr}` };
+    }
     const waitSec = Math.max(0, Math.floor((startMs - nowMs) / 1000));
-    const days = Math.floor(waitSec / 86400);
-    const hrs = Math.floor((waitSec % 86400) / 3600);
+    const hrs = Math.floor(waitSec / 3600);
     const mins = Math.floor((waitSec % 3600) / 60);
     const secs = waitSec % 60;
-    if (days > 0) return { phase: 'scheduled', label: `Starts in ${days}d ${hrs}h` };
-    if (hrs > 0) return { phase: 'scheduled', label: `Starts in ${hrs}h ${mins}m` };
+    if (hrs > 0) return { phase: 'scheduled', label: `Starts today in ${hrs}h ${mins}m` };
     return { phase: 'scheduled', label: `Starts in ${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}` };
   }
 
@@ -763,7 +771,7 @@ function readInitialTab(isAdmin) {
 // ==========================================
 // REHAULED MAIN APPLICATION SHELL & HOME
 // ==========================================
-const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogout, onNavigateLogin }) => {
+const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onAccountSuspended, onLogout, onNavigateLogin }) => {
   const { isDark } = useTheme();
   const [activeTab, setActiveTabState] = useState(() => readInitialTab(isAdmin)); // 'home' | 'search' | 'bookings' | 'profile' | 'admin'
   const [globalSearch, setGlobalSearch] = useState('');
@@ -980,11 +988,43 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
     if (isGuest || !user) return;
     try {
       const token = await user.getIdToken();
-      const res = await fetchWithTimeout(`${BACKEND_URL}/api/profile/me`, {
-        headers: { Authorization: `Bearer ${token}` },
-      }, 5000);
+      const [res, meRes] = await Promise.all([
+        fetchWithTimeout(`${BACKEND_URL}/api/profile/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+        }, 5000),
+        fetchWithTimeout(`${BACKEND_URL}/api/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+        }, 5000).catch(() => null),
+      ]);
+
+      if (res.status === 403 || meRes?.status === 403) {
+        const errBody = await (res.status === 403 ? res : meRes).json().catch(() => ({}));
+        if (String(errBody?.message || '').toLowerCase().includes('suspend')) {
+          onAccountSuspended?.(errBody?.message || 'Your account has been suspended by an administrator.');
+          return;
+        }
+      }
+
+      if (meRes && meRes.ok) {
+        const meData = await meRes.json().catch(() => ({}));
+        const meStatus = String(
+          meData?.user?.account_status || meData?.user?.status || meData?.user?.profile?.account_status || ''
+        ).toUpperCase();
+        if (meStatus === 'SUSPENDED' || meData?.user?.isSuspended) {
+          onAccountSuspended?.('Your account has been suspended by an administrator.');
+          return;
+        }
+      }
+
       if (res.ok) {
         const data = await res.json();
+        const profStatus = String(
+          data?.profile?.account_status || data?.account_status || data?.user?.account_status || ''
+        ).toUpperCase();
+        if (profStatus === 'SUSPENDED') {
+          onAccountSuspended?.('Your account has been suspended by an administrator.');
+          return;
+        }
         setLiveOverview(data);
         if (data?.profile?.profile_image_url) {
           onAvatarUpdated?.(data.profile.profile_image_url);
@@ -1054,16 +1094,14 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
       // When accepting a scheduled booking, preserve its scheduled start_time and compute end_time = start_time + duration
       if ((action === 'ACCEPT' || action === 'CONTINUE_TRIAL') && existingBooking) {
         const dur = Number(extraBody.duration_minutes || 60);
-        if (existingBooking.start_time) {
-          const startMs = new Date(existingBooking.start_time).getTime();
-          if (!Number.isNaN(startMs)) {
-            payload.start_time = new Date(startMs).toISOString();
-            payload.end_time = new Date(startMs + dur * 60000).toISOString();
-            saveStoredBookingWindow(bookingId, {
-              start_time: payload.start_time,
-              duration_minutes: dur,
-            });
-          }
+        const { startMs } = getBookingWindow(existingBooking, listings);
+        if (startMs && !Number.isNaN(startMs)) {
+          payload.start_time = new Date(startMs).toISOString();
+          payload.end_time = new Date(startMs + dur * 60000).toISOString();
+          saveStoredBookingWindow(bookingId, {
+            start_time: payload.start_time,
+            duration_minutes: dur,
+          });
         }
       }
 
@@ -2311,18 +2349,22 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                                         <p className="text-xs text-slate-500 dark:text-gray-400 mt-0.5">
                                           with <span className="font-semibold text-slate-700 dark:text-gray-200">{peerName}</span>
                                         </p>
-                                        {b.start_time && (
-                                          <p className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-300 mt-1 flex items-center gap-1">
-                                            <Calendar className="w-3 h-3 shrink-0" />
-                                            {new Date(b.start_time).toLocaleString([], {
-                                              weekday: 'short',
-                                              month: 'short',
-                                              day: 'numeric',
-                                              hour: 'numeric',
-                                              minute: '2-digit',
-                                            })}
-                                          </p>
-                                        )}
+                                        {(() => {
+                                          const { startMs } = getBookingWindow(b, listings);
+                                          if (!startMs) return null;
+                                          return (
+                                            <p className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-300 mt-1 flex items-center gap-1">
+                                              <Calendar className="w-3 h-3 shrink-0" />
+                                              {new Date(startMs).toLocaleString([], {
+                                                weekday: 'short',
+                                                month: 'short',
+                                                day: 'numeric',
+                                                hour: 'numeric',
+                                                minute: '2-digit',
+                                              })}
+                                            </p>
+                                          );
+                                        })()}
                                         {stripMetaTag(b.learner_notes) && (
                                           <p className="text-[11px] italic text-slate-500 dark:text-gray-400 mt-1 line-clamp-2">
                                             “{stripMetaTag(b.learner_notes)}”
@@ -2657,6 +2699,8 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [localUserId, setLocalUserId] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isSuspended, setIsSuspended] = useState(false);
+  const [suspensionReason, setSuspensionReason] = useState('');
   const [avatarId, setAvatarId] = useState(null);
   const [isInitializing, setIsInitializing] = useState(true);
 
@@ -2700,14 +2744,30 @@ export default function App() {
               setLocalUserId(data.user.id);
             }
             setIsAdmin(Boolean(data?.user?.isAdmin));
-            if (data?.user?.profile?.profile_image_url) {
-              setAvatarId(data.user.profile.profile_image_url);
-            }
-            if (data?.user?.hasProfile) {
+            const acctStatus = String(
+              data?.user?.account_status || data?.user?.status || data?.user?.profile?.account_status || ''
+            ).toUpperCase();
+            if (acctStatus === 'SUSPENDED' || data?.user?.isSuspended) {
+              setIsSuspended(true);
+              setSuspensionReason(data?.message || 'Your account has been suspended by Gyaan2Gain moderation.');
               setRoute('home');
             } else {
-              setRoute('onboarding');
+              setIsSuspended(false);
+              setSuspensionReason('');
+              if (data?.user?.profile?.profile_image_url) {
+                setAvatarId(data.user.profile.profile_image_url);
+              }
+              if (data?.user?.hasProfile) {
+                setRoute('home');
+              } else {
+                setRoute('onboarding');
+              }
             }
+          } else if (res.status === 403) {
+            const errData = await res.json().catch(() => ({}));
+            setIsSuspended(true);
+            setSuspensionReason(errData?.message || 'Your account has been suspended by Gyaan2Gain moderation.');
+            setRoute('home');
           } else {
             const creationTime = new Date(currentUser.metadata?.creationTime || 0).getTime();
             const lastSignInTime = new Date(currentUser.metadata?.lastSignInTime || 0).getTime();
@@ -2791,6 +2851,8 @@ export default function App() {
     setUser(null);
     setLocalUserId(null);
     setIsAdmin(false);
+    setIsSuspended(false);
+    setSuspensionReason('');
     setAvatarId(null);
     setRoute('landing');
     window.history.replaceState({}, '', '/');
@@ -2836,13 +2898,50 @@ export default function App() {
         />
       )}
       
-      {route === 'home' && (
+      {route === 'home' && isSuspended && (
+        <div className="min-h-screen w-full flex items-center justify-center p-4 bg-[#f4f4f1] dark:bg-[#090a0f]">
+          <div className="w-full max-w-md rounded-[2rem] bg-white dark:bg-[#141720] border border-rose-500/25 p-8 sm:p-10 text-center shadow-2xl space-y-5">
+            <div className="w-16 h-16 mx-auto rounded-3xl bg-rose-500/15 flex items-center justify-center text-rose-600 dark:text-rose-400">
+              <ShieldAlert className="w-8 h-8" />
+            </div>
+            <div className="space-y-2">
+              <span className="inline-block px-3 py-1 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-300 text-[11px] font-extrabold uppercase tracking-wider">
+                Account Suspended
+              </span>
+              <h1 className="text-2xl font-extrabold text-slate-950 dark:text-white">
+                Access Temporarily Restricted
+              </h1>
+              <p className="text-sm text-slate-600 dark:text-gray-400 leading-relaxed">
+                {suspensionReason || 'Your account has been suspended by Gyaan2Gain platform moderation due to a reported policy violation.'}
+              </p>
+              {user?.email && (
+                <p className="text-xs font-bold text-slate-500 dark:text-gray-500 pt-1">
+                  Account: {user.email}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full py-3.5 rounded-full bg-[#111318] dark:bg-rose-600 text-white text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer hover:opacity-90"
+            >
+              <LogOut className="w-4 h-4" /> Sign Out
+            </button>
+          </div>
+        </div>
+      )}
+
+      {route === 'home' && !isSuspended && (
         <MainApp
           user={user}
           localUserId={localUserId}
           isAdmin={isAdmin}
           avatarId={avatarId}
           onAvatarUpdated={setAvatarId}
+          onAccountSuspended={(reason) => {
+            setIsSuspended(true);
+            setSuspensionReason(reason || 'Your account has been suspended by Gyaan2Gain moderation.');
+          }}
           onLogout={handleLogout}
           onNavigateLogin={navigateToLogin}
         />

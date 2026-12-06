@@ -172,11 +172,13 @@ export function ReportModal({ target, onClose, user, onRequireSignIn, onReported
 // ==========================================
 export function AdminModerationTab({ user, onToast }) {
   const [section, setSection] = useState('reports'); // 'reports' | 'skills'
+  const [reportFilter, setReportFilter] = useState('ALL'); // 'ALL' | 'OPEN' | 'UNDER_REVIEW' | 'RESOLVED' | 'DISMISSED'
   const [reports, setReports] = useState([]);
   const [userSkills, setUserSkills] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [busyId, setBusyId] = useState(null);
+  const [actionBanner, setActionBanner] = useState({ type: '', text: '' });
+  const [busyKey, setBusyKey] = useState(null);
 
   const loadModerationData = async ({ silent = false } = {}) => {
     if (!user || user.isGuest) return;
@@ -188,15 +190,19 @@ export function AdminModerationTab({ user, onToast }) {
 
       const [repRes, skRes] = await Promise.all([
         fetch(`${BACKEND_URL}/api/admin/reports`, { headers }),
-        fetch(`${BACKEND_URL}/api/admin/skills`, { headers }),
+        fetch(`${BACKEND_URL}/api/admin/skills`, { headers }).catch(() => null),
       ]);
 
-      const repData = await repRes.json();
-      const skData = await skRes.json();
+      const repData = await repRes.json().catch(() => ({}));
+      if (!repRes.ok) {
+        throw new Error(repData.message || `Admin reports error (${repRes.status})`);
+      }
+      setReports(Array.isArray(repData.reports) ? repData.reports : Array.isArray(repData) ? repData : []);
 
-      if (!repRes.ok) throw new Error(repData.message || 'Unauthorized admin access');
-      setReports(repData.reports || []);
-      setUserSkills(skData.skills || []);
+      if (skRes && skRes.ok) {
+        const skData = await skRes.json().catch(() => ({}));
+        setUserSkills(Array.isArray(skData.skills) ? skData.skills : Array.isArray(skData) ? skData : []);
+      }
     } catch (err) {
       if (!silent) setError(err.message);
     } finally {
@@ -214,8 +220,11 @@ export function AdminModerationTab({ user, onToast }) {
     enabled: Boolean(user && !user.isGuest),
   });
 
-  const handleReportUpdate = async (reportId, status, action = null) => {
-    setBusyId(reportId);
+  const handleReportUpdate = async (rep, status, action = null) => {
+    const reportId = rep.report_id;
+    const key = `${reportId}-${status}-${action || 'none'}`;
+    setBusyKey(key);
+    setActionBanner({ type: '', text: '' });
     try {
       const token = await user.getIdToken();
       const res = await fetch(`${BACKEND_URL}/api/admin/reports/${reportId}`, {
@@ -224,23 +233,56 @@ export function AdminModerationTab({ user, onToast }) {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ status, action }),
+        body: JSON.stringify({
+          status,
+          action,
+          reported_user_id: rep.reported_user_id || undefined,
+          listing_id: rep.listing_id || undefined,
+        }),
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to update report');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        throw new Error(data.message || `Failed to update report (${res.status})`);
+      }
+
+      // Immediately reflect change in UI
+      setReports((prev) =>
+        prev.map((item) => {
+          if (item.report_id !== reportId) return item;
+          return {
+            ...item,
+            status,
+            ...(action === 'SUSPEND_USER' ? { target_account_status: 'SUSPENDED' } : {}),
+            ...(action === 'UNSUSPEND_USER' || action === 'ACTIVATE_USER' ? { target_account_status: 'ACTIVE' } : {}),
+            ...(action === 'PAUSE_LISTING' ? { listing_status: 'PAUSED' } : {}),
+          };
+        })
+      );
 
       await loadModerationData({ silent: true });
       emitSync(['admin', 'listings', 'profile']);
-      onToast?.(`Report marked ${status}${action ? ` (${action})` : ''}`);
+      const msg =
+        action === 'SUSPEND_USER'
+          ? `User ${rep.target_user_name || ''} suspended & report resolved.`
+          : action === 'UNSUSPEND_USER'
+          ? `User ${rep.target_user_name || ''} reactivated.`
+          : action === 'PAUSE_LISTING'
+          ? `Listing paused & report resolved.`
+          : `Report marked ${status.replace('_', ' ')}.`;
+      setActionBanner({ type: 'success', text: msg });
+      onToast?.(msg);
     } catch (err) {
+      setActionBanner({ type: 'error', text: err.message });
       onToast?.(err.message);
     } finally {
-      setBusyId(null);
+      setBusyKey(null);
     }
   };
 
   const handleSkillModeration = async (skillId, status) => {
-    setBusyId(skillId);
+    const key = `skill-${skillId}-${status}`;
+    setBusyKey(key);
+    setActionBanner({ type: '', text: '' });
     try {
       const token = await user.getIdToken();
       const res = await fetch(`${BACKEND_URL}/api/admin/skills/${skillId}`, {
@@ -251,18 +293,23 @@ export function AdminModerationTab({ user, onToast }) {
         },
         body: JSON.stringify({ status }),
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to moderate skill');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        throw new Error(data.message || `Failed to moderate skill (${res.status})`);
+      }
 
       setUserSkills((prev) =>
         prev.map((s) => (s.skill_id === skillId ? { ...s, status } : s))
       );
       emitSync(['admin', 'profile', 'listings']);
-      onToast?.(`Custom skill set to ${status}`);
+      const msg = `Custom skill set to ${status}.`;
+      setActionBanner({ type: 'success', text: msg });
+      onToast?.(msg);
     } catch (err) {
+      setActionBanner({ type: 'error', text: err.message });
       onToast?.(err.message);
     } finally {
-      setBusyId(null);
+      setBusyKey(null);
     }
   };
 
@@ -282,61 +329,137 @@ export function AdminModerationTab({ user, onToast }) {
           Administrator Access Restricted
         </h2>
         <p className="text-sm text-slate-500 dark:text-gray-400">{error}</p>
+        <button
+          type="button"
+          onClick={() => loadModerationData()}
+          className="px-5 py-2.5 rounded-full bg-[#111318] dark:bg-indigo-600 text-white text-xs font-extrabold cursor-pointer"
+        >
+          Retry
+        </button>
       </div>
     );
   }
 
-  const openReportsCount = reports.filter((r) => r.status === 'OPEN' || r.status === 'UNDER_REVIEW').length;
+  const openReportsCount = reports.filter((r) => {
+    const st = String(r.status || '').toUpperCase();
+    return st === 'OPEN' || st === 'UNDER_REVIEW';
+  }).length;
+
+  const visibleReports = reports.filter((r) => {
+    if (reportFilter === 'ALL') return true;
+    return String(r.status || '').toUpperCase() === reportFilter;
+  });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Header Bar */}
-      <div className="rounded-[1.85rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="rounded-[1.85rem] bg-white dark:bg-[#141720] border border-slate-200/70 dark:border-white/10 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
             <ShieldAlert className="w-4 h-4" /> Platform Trust & Moderation
           </span>
-          <h2 className="text-2xl font-extrabold text-slate-950 dark:text-white mt-0.5">
+          <h2 className="text-xl sm:text-2xl font-extrabold text-slate-950 dark:text-white mt-0.5">
             Admin Moderation Console
           </h2>
         </div>
 
-        <div className="flex items-center gap-2 bg-[#f4f4f1] dark:bg-white/5 p-1 rounded-full">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 bg-[#f4f4f1] dark:bg-white/5 p-1 rounded-full">
+            <button
+              type="button"
+              onClick={() => setSection('reports')}
+              className={`px-4 py-2 rounded-full text-xs font-extrabold transition cursor-pointer ${
+                section === 'reports'
+                  ? 'bg-[#111318] text-white dark:bg-indigo-600'
+                  : 'text-slate-600 dark:text-gray-400'
+              }`}
+            >
+              Reports ({openReportsCount} Open)
+            </button>
+            <button
+              type="button"
+              onClick={() => setSection('skills')}
+              className={`px-4 py-2 rounded-full text-xs font-extrabold transition cursor-pointer ${
+                section === 'skills'
+                  ? 'bg-[#111318] text-white dark:bg-indigo-600'
+                  : 'text-slate-600 dark:text-gray-400'
+              }`}
+            >
+              User-Created Skills ({userSkills.length})
+            </button>
+          </div>
+
           <button
             type="button"
-            onClick={() => setSection('reports')}
-            className={`px-4 py-2 rounded-full text-xs font-extrabold transition cursor-pointer ${
-              section === 'reports'
-                ? 'bg-[#111318] text-white dark:bg-indigo-600'
-                : 'text-slate-600 dark:text-gray-400'
-            }`}
+            onClick={() => loadModerationData()}
+            className="px-4 py-2 rounded-full bg-white dark:bg-white/10 border border-slate-200 dark:border-white/10 text-xs font-extrabold text-slate-700 dark:text-gray-200 hover:bg-slate-50 cursor-pointer"
           >
-            Reports ({openReportsCount} Open)
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('skills')}
-            className={`px-4 py-2 rounded-full text-xs font-extrabold transition cursor-pointer ${
-              section === 'skills'
-                ? 'bg-[#111318] text-white dark:bg-indigo-600'
-                : 'text-slate-600 dark:text-gray-400'
-            }`}
-          >
-            User-Created Skills ({userSkills.length})
+            Refresh
           </button>
         </div>
       </div>
 
+      {/* Inline Feedback Banner */}
+      {actionBanner.text && (
+        <div
+          className={`p-3.5 rounded-2xl text-xs sm:text-sm font-bold flex items-center justify-between gap-2 border ${
+            actionBanner.type === 'error'
+              ? 'bg-rose-500/10 border-rose-500/25 text-rose-600 dark:text-rose-300'
+              : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-300'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            {actionBanner.type === 'error' ? <AlertCircle className="w-4 h-4 shrink-0" /> : <CheckCircle2 className="w-4 h-4 shrink-0" />}
+            {actionBanner.text}
+          </span>
+          <button
+            type="button"
+            onClick={() => setActionBanner({ type: '', text: '' })}
+            className="p-1 opacity-70 hover:opacity-100 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* SECTION 1: REPORTS QUEUE */}
       {section === 'reports' && (
         <div className="space-y-4">
-          {reports.length === 0 ? (
+          {/* Status Filter Pills */}
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { id: 'ALL', label: `All (${reports.length})` },
+              { id: 'OPEN', label: 'Open' },
+              { id: 'UNDER_REVIEW', label: 'Under Review' },
+              { id: 'RESOLVED', label: 'Resolved' },
+              { id: 'DISMISSED', label: 'Dismissed' },
+            ].map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setReportFilter(f.id)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold transition cursor-pointer ${
+                  reportFilter === f.id
+                    ? 'bg-[#111318] text-white dark:bg-indigo-600'
+                    : 'bg-white dark:bg-[#141720] text-slate-600 dark:text-gray-300 border border-slate-200/70 dark:border-white/10'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          {visibleReports.length === 0 ? (
             <div className="rounded-[2rem] bg-white dark:bg-[#141720] p-12 text-center text-sm text-slate-500">
-              No user or listing reports submitted yet.
+              No reports matching this filter.
             </div>
           ) : (
-            reports.map((rep) => {
-              const busy = busyId === rep.report_id;
+            visibleReports.map((rep) => {
+              const repStatus = String(rep.status || 'OPEN').toUpperCase();
+              const targetStatus = String(rep.target_account_status || 'ACTIVE').toUpperCase();
+              const listingStatus = String(rep.listing_status || 'ACTIVE').toUpperCase();
+              const isRowBusy = Boolean(busyKey && busyKey.startsWith(`${rep.report_id}-`));
+
               return (
                 <div
                   key={rep.report_id}
@@ -346,14 +469,16 @@ export function AdminModerationTab({ user, onToast }) {
                     <div className="flex flex-wrap items-center gap-2">
                       <span
                         className={`text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full ${
-                          rep.status === 'OPEN'
+                          repStatus === 'OPEN'
                             ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
-                            : rep.status === 'UNDER_REVIEW'
+                            : repStatus === 'UNDER_REVIEW'
                             ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                            : repStatus === 'DISMISSED'
+                            ? 'bg-slate-500/15 text-slate-600 dark:text-gray-300'
                             : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                         }`}
                       >
-                        {rep.status}
+                        {repStatus.replace('_', ' ')}
                       </span>
                       <span className="text-sm font-extrabold text-slate-950 dark:text-white">
                         {rep.reason}
@@ -368,16 +493,26 @@ export function AdminModerationTab({ user, onToast }) {
 
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-gray-400 pt-1">
                       <span>
-                        Reported by: <strong className="text-slate-700 dark:text-gray-200">{rep.reporter_name}</strong>
+                        Reported by: <strong className="text-slate-700 dark:text-gray-200">{rep.reporter_name || 'User'}</strong>
                       </span>
                       {rep.target_user_name && (
                         <span>
-                          Target User: <strong className="text-slate-700 dark:text-gray-200">{rep.target_user_name}</strong> ({rep.target_account_status})
+                          Target User:{' '}
+                          <strong className="text-slate-700 dark:text-gray-200">{rep.target_user_name}</strong>{' '}
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                              targetStatus === 'SUSPENDED'
+                                ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
+                                : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                            }`}
+                          >
+                            {targetStatus}
+                          </span>
                         </span>
                       )}
                       {rep.listing_title && (
                         <span>
-                          Listing: <strong className="text-slate-700 dark:text-gray-200">{rep.listing_title}</strong> ({rep.listing_status})
+                          Listing: <strong className="text-slate-700 dark:text-gray-200">{rep.listing_title}</strong> ({listingStatus})
                         </span>
                       )}
                     </div>
@@ -385,58 +520,80 @@ export function AdminModerationTab({ user, onToast }) {
 
                   {/* Moderation Actions */}
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {rep.status === 'OPEN' && (
+                    {repStatus === 'OPEN' && (
                       <button
                         type="button"
-                        disabled={busy}
-                        onClick={() => handleReportUpdate(rep.report_id, 'UNDER_REVIEW')}
-                        className="px-3.5 py-2 rounded-full bg-amber-400 text-slate-950 text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                        disabled={isRowBusy}
+                        onClick={() => handleReportUpdate(rep, 'UNDER_REVIEW')}
+                        className="px-3.5 py-2 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
-                        <Eye className="w-3.5 h-3.5" /> Mark Under Review
+                        <Eye className="w-3.5 h-3.5" /> Under Review
                       </button>
                     )}
 
-                    {rep.listing_id && rep.listing_status === 'ACTIVE' && (
+                    {rep.listing_id && listingStatus !== 'PAUSED' && (
                       <button
                         type="button"
-                        disabled={busy}
-                        onClick={() => handleReportUpdate(rep.report_id, 'RESOLVED', 'PAUSE_LISTING')}
-                        className="px-3.5 py-2 rounded-full bg-rose-600 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                        disabled={isRowBusy}
+                        onClick={() => handleReportUpdate(rep, 'RESOLVED', 'PAUSE_LISTING')}
+                        className="px-3.5 py-2 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
-                        <Ban className="w-3.5 h-3.5" /> Pause Listing & Resolve
+                        <Ban className="w-3.5 h-3.5" /> Pause Listing
                       </button>
                     )}
 
-                    {rep.reported_user_id && rep.target_account_status === 'ACTIVE' && (
+                    {rep.reported_user_id && targetStatus !== 'SUSPENDED' && (
                       <button
                         type="button"
-                        disabled={busy}
-                        onClick={() => handleReportUpdate(rep.report_id, 'RESOLVED', 'SUSPEND_USER')}
-                        className="px-3.5 py-2 rounded-full bg-[#111318] dark:bg-rose-500/20 dark:text-rose-300 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        disabled={isRowBusy}
+                        onClick={() => handleReportUpdate(rep, 'RESOLVED', 'SUSPEND_USER')}
+                        className="px-3.5 py-2 rounded-full bg-[#111318] hover:bg-rose-700 dark:bg-rose-500/25 dark:text-rose-200 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
                         <Trash2 className="w-3.5 h-3.5" /> Suspend User
                       </button>
                     )}
 
-                    {rep.status !== 'RESOLVED' && (
+                    {rep.reported_user_id && targetStatus === 'SUSPENDED' && (
                       <button
                         type="button"
-                        disabled={busy}
-                        onClick={() => handleReportUpdate(rep.report_id, 'RESOLVED')}
-                        className="px-3.5 py-2 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        disabled={isRowBusy}
+                        onClick={() => handleReportUpdate(rep, 'RESOLVED', 'UNSUSPEND_USER')}
+                        className="px-3.5 py-2 rounded-full bg-teal-400 hover:bg-teal-300 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Reactivate User
+                      </button>
+                    )}
+
+                    {repStatus !== 'RESOLVED' && (
+                      <button
+                        type="button"
+                        disabled={isRowBusy}
+                        onClick={() => handleReportUpdate(rep, 'RESOLVED')}
+                        className="px-3.5 py-2 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
                         <Check className="w-3.5 h-3.5" /> Resolve
                       </button>
                     )}
 
-                    {rep.status !== 'DISMISSED' && (
+                    {repStatus !== 'DISMISSED' && (
                       <button
                         type="button"
-                        disabled={busy}
-                        onClick={() => handleReportUpdate(rep.report_id, 'DISMISSED')}
-                        className="px-3.5 py-2 rounded-full bg-slate-200 dark:bg-white/10 text-slate-700 dark:text-gray-300 text-xs font-bold cursor-pointer"
+                        disabled={isRowBusy}
+                        onClick={() => handleReportUpdate(rep, 'DISMISSED')}
+                        className="px-3.5 py-2 rounded-full bg-slate-200 hover:bg-slate-300 dark:bg-white/10 dark:hover:bg-white/20 text-slate-700 dark:text-gray-200 text-xs font-bold cursor-pointer disabled:opacity-50"
                       >
                         Dismiss
+                      </button>
+                    )}
+
+                    {(repStatus === 'RESOLVED' || repStatus === 'DISMISSED') && (
+                      <button
+                        type="button"
+                        disabled={isRowBusy}
+                        onClick={() => handleReportUpdate(rep, 'OPEN')}
+                        className="px-3.5 py-2 rounded-full border border-slate-300 dark:border-white/15 text-slate-700 dark:text-gray-200 text-xs font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        Reopen
                       </button>
                     )}
                   </div>
@@ -456,7 +613,8 @@ export function AdminModerationTab({ user, onToast }) {
             </div>
           ) : (
             userSkills.map((sk) => {
-              const busy = busyId === sk.skill_id;
+              const skStatus = String(sk.status || 'PENDING').toUpperCase();
+              const isSkillBusy = Boolean(busyKey && busyKey.startsWith(`skill-${sk.skill_id}-`));
               return (
                 <div
                   key={sk.skill_id}
@@ -469,38 +627,38 @@ export function AdminModerationTab({ user, onToast }) {
                       </span>
                       <span
                         className={`text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full ${
-                          sk.status === 'APPROVED'
+                          skStatus === 'APPROVED'
                             ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                            : sk.status === 'REJECTED'
+                            : skStatus === 'REJECTED'
                             ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
-                            : 'bg-amber-500/15 text-amber-700'
+                            : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
                         }`}
                       >
-                        {sk.status}
+                        {skStatus}
                       </span>
                     </div>
                     <h3 className="text-base font-extrabold text-slate-950 dark:text-white">
                       {sk.name}
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-gray-400 mt-1">
-                      Proposed by {sk.creator_name}
+                      Proposed by {sk.creator_name || 'Community Member'}
                     </p>
                   </div>
 
                   <div className="flex items-center gap-2 pt-2 border-t border-slate-100 dark:border-white/10">
                     <button
                       type="button"
-                      disabled={busy || sk.status === 'APPROVED'}
+                      disabled={isSkillBusy || skStatus === 'APPROVED'}
                       onClick={() => handleSkillModeration(sk.skill_id, 'APPROVED')}
-                      className="flex-1 py-2 rounded-xl bg-emerald-600 disabled:opacity-40 text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                      className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" /> Approve
                     </button>
                     <button
                       type="button"
-                      disabled={busy || sk.status === 'REJECTED'}
+                      disabled={isSkillBusy || skStatus === 'REJECTED'}
                       onClick={() => handleSkillModeration(sk.skill_id, 'REJECTED')}
-                      className="flex-1 py-2 rounded-xl bg-rose-600 disabled:opacity-40 text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                      className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
                     >
                       <XCircle className="w-3.5 h-3.5" /> Reject
                     </button>

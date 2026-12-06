@@ -61,13 +61,20 @@ export function getBookingWindow(booking, listingsList = []) {
     stored = null;
   }
 
-  const startIso = booking.start_time || stored?.start_time || null;
-  const startMs = startIso ? new Date(startIso).getTime() : null;
-  const validStartMs = startMs && !Number.isNaN(startMs) ? startMs : null;
+  // Priority 1: Original scheduled slot embedded in learner_notes (preserved across both parties & unaffected by backend ACCEPT overwrite!)
+  const noteMeta = extractMetaTag(booking.learner_notes);
+  const metaStartMs = noteMeta?.slotStart ? new Date(noteMeta.slotStart).getTime() : null;
+  const metaEndMs = noteMeta?.slotEnd ? new Date(noteMeta.slotEnd).getTime() : null;
+  const validMetaStartMs = metaStartMs && !Number.isNaN(metaStartMs) ? metaStartMs : null;
+  const validMetaEndMs = metaEndMs && !Number.isNaN(metaEndMs) ? metaEndMs : null;
 
-  // Check if the listing has an explicit scheduled slot matching booking.start_time (works cross-device!)
-  let matchedSlotEndMs = null;
-  if (validStartMs && booking.listing_id && Array.isArray(listingsList)) {
+  const fallbackStartIso = stored?.start_time || booking.start_time || null;
+  const fallbackStartMs = fallbackStartIso ? new Date(fallbackStartIso).getTime() : null;
+  const validStartMs = validMetaStartMs || (fallbackStartMs && !Number.isNaN(fallbackStartMs) ? fallbackStartMs : null);
+
+  // Check if the listing has an explicit scheduled slot matching validStartMs
+  let matchedSlotEndMs = validMetaEndMs;
+  if (!matchedSlotEndMs && validStartMs && booking.listing_id && Array.isArray(listingsList)) {
     const lst = listingsList.find((l) => l.listing_id === booking.listing_id);
     if (lst) {
       const slots = getListingSchedule(lst);
@@ -92,11 +99,11 @@ export function getBookingWindow(booking, listingsList = []) {
     const apiEndMs = booking.end_time ? new Date(booking.end_time).getTime() : null;
     const computedEndMs = matchedSlotEndMs || validStartMs + durationMinutes * 60000;
     const endMs =
-      stored?.end_time
-        ? new Date(stored.end_time).getTime()
-        : matchedSlotEndMs
+      matchedSlotEndMs && matchedSlotEndMs > validStartMs
         ? matchedSlotEndMs
-        : apiEndMs && !Number.isNaN(apiEndMs) && apiEndMs > validStartMs
+        : stored?.end_time && new Date(stored.end_time).getTime() > validStartMs
+        ? new Date(stored.end_time).getTime()
+        : !validMetaStartMs && apiEndMs && !Number.isNaN(apiEndMs) && apiEndMs > validStartMs
         ? apiEndMs
         : computedEndMs;
     return { startMs: validStartMs, endMs, durationMinutes };

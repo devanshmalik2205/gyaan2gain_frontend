@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   ChevronLeft, ChevronRight, Clock, Calendar, Check, User, Flag, ArrowUpRight, Phone, Mail
 } from 'lucide-react';
-import { getLocalDateKey, getListingSchedule, formatTime12h, getBookingContact, stripMetaTag } from '../utils/listingLimits.js';
+import { getLocalDateKey, getListingSchedule, formatTime12h, getBookingContact, getBookingWindow, stripMetaTag } from '../utils/listingLimits.js';
 
 const DAY_NAMES_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_NAMES_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -341,17 +341,22 @@ export function BookingsScheduleTimetable({
   const bookingsByDay = useMemo(() => {
     const map = {};
     for (const b of bookings) {
-      const ref = b.start_time || b.created_at || new Date();
+      const { startMs } = getBookingWindow(b, allListings);
+      const ref = startMs || b.start_time || b.created_at || new Date();
       const dt = new Date(ref);
       const dk = Number.isNaN(dt.getTime()) ? todayKey : getLocalDateKey(dt);
       if (!map[dk]) map[dk] = [];
       map[dk].push(b);
     }
     Object.values(map).forEach((arr) =>
-      arr.sort((a, b) => new Date(a.start_time || a.created_at || 0) - new Date(b.start_time || b.created_at || 0))
+      arr.sort((a, b) => {
+        const ta = getBookingWindow(a, allListings).startMs || new Date(a.start_time || a.created_at || 0).getTime();
+        const tb = getBookingWindow(b, allListings).startMs || new Date(b.start_time || b.created_at || 0).getTime();
+        return ta - tb;
+      })
     );
     return map;
-  }, [bookings, todayKey]);
+  }, [bookings, allListings, todayKey]);
 
   const scheduledSlotsByDay = useMemo(() => {
     const map = {};
@@ -487,8 +492,9 @@ export function BookingsScheduleTimetable({
                     const isTeacher = b.role === 'TEACHER';
                     const peerName = isTeacher ? b.learner_name : b.teacher_name;
                     const isSelected = selectedBookingId === b.booking_id;
-                    const startLabel = b.start_time
-                      ? new Date(b.start_time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+                    const { startMs } = getBookingWindow(b, allListings);
+                    const startLabel = startMs
+                      ? new Date(startMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
                       : 'Flexible';
 
                     return (
@@ -577,9 +583,12 @@ export function BookingsScheduleTimetable({
                   <User className="w-3.5 h-3.5 text-indigo-500" /> {peerName}
                 </span>
                 <span>
-                  {b.start_time
-                    ? new Date(b.start_time).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
-                    : 'Flexible timing'}
+                  {(() => {
+                    const { startMs } = getBookingWindow(b, allListings);
+                    return startMs
+                      ? new Date(startMs).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+                      : 'Flexible timing';
+                  })()}
                 </span>
                 <span className="font-extrabold text-slate-900 dark:text-white">
                   {Number(b.expected_amount) === 0 ? 'Free Swap' : `₹${Number(b.expected_amount).toFixed(0)}`}
@@ -818,7 +827,8 @@ export function HomeTimetableWidget({
 
     for (const b of bookings || []) {
       if (!['REQUESTED', 'ACCEPTED', 'ACTIVE', 'TRIAL_ACTIVE', 'COMPLETED'].includes(b.status)) continue;
-      const ref = b.start_time || b.created_at;
+      const { startMs } = getBookingWindow(b, myListings);
+      const ref = startMs || b.start_time || b.created_at;
       if (!ref) continue;
       const dt = new Date(ref);
       if (Number.isNaN(dt.getTime())) continue;
@@ -827,7 +837,7 @@ export function HomeTimetableWidget({
       push(dk, {
         id: `bk-${b.booking_id}`,
         kind: isTeacher ? 'TEACHING' : 'LEARNING',
-        time: b.start_time ? dt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Flexible',
+        time: startMs || b.start_time ? dt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Flexible',
         sortKey: `${pad2(dt.getHours())}:${pad2(dt.getMinutes())}`,
         title: b.listing_title,
         subtitle: `${isTeacher ? 'Teaching' : 'Learning'} with ${isTeacher ? b.learner_name : b.teacher_name}`,
