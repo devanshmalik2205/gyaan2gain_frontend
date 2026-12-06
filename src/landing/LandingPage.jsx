@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import logoMark from '../assets/logo-mark.png';
+import logoMarkNoText from '../assets/Gyan2Gain_no_text.png';
 import ThemeToggle from '../ui/ThemeToggle.jsx';
 import { useTheme } from '../ui/theme.jsx';
 import { PROFILE_AVATARS, resolveAvatarSrc } from '../utils/profileAvatars.js';
@@ -211,19 +212,23 @@ export default function LandingPage({ onGetStarted, onSignIn }) {
           }}
         />
 
-        {/* Top Navbar (LangLeap + Connect Pill CTA) */}
-        <header className="relative z-30 max-w-7xl mx-auto px-5 sm:px-8 py-5 flex items-center justify-between">
+{/* Top Navbar (LangLeap + Connect Pill CTA) */}
+        <header className="relative z-30 max-w-7xl mx-auto px-5 sm:px-8 py-4 flex items-center justify-between">
           <a
             href="#top"
             onClick={(e) => {
               e.preventDefault();
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="flex items-center gap-2.5 font-extrabold text-2xl tracking-tight"
+            className="flex items-center gap-3 font-extrabold text-2xl sm:text-3xl tracking-tight"
           >
-            <img src={logoMark} alt="Gyaan2Gain" className="h-9 w-auto" />
+            <img
+              src={logoMarkNoText}
+              alt="Gyaan2Gain"
+              className="h-11 sm:h-12 md:h-14 w-auto object-contain"
+            />
             <span className="text-[#111318] dark:text-white">
-              Gyaan<span className="text-[#ff5744]">2</span>Gain
+              Gyaan<span className="text-[#5170FF]">2</span>Gain
             </span>
           </a>
 

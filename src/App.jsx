@@ -47,6 +47,7 @@ import { PROFILE_AVATARS, resolveAvatarSrc } from './utils/profileAvatars.js';
 // Asset Imports
 import logoLight from './assets/Gyan2Gain_light.png';
 import logoDark from './assets/Gyan2Gain_dark.png';
+import logoMarkNoText from './assets/Gyan2Gain_no_text.png';
 import gyaanAnimation from './assets/gyaan2gain.gif';
 
 const firebaseConfig = {
@@ -1359,18 +1360,22 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onAcco
           LEFT DARK ROUNDED SIDEBAR RAIL (Desktop)
          ============================================================ */}
       <aside className="hidden md:flex flex-col items-center w-[88px] lg:w-24 bg-[#111318] dark:bg-[#12141c] text-white rounded-[2rem] py-5 px-2.5 shrink-0 sticky top-5 h-[calc(100dvh-2.5rem)] max-h-[calc(100dvh-2.5rem)] overflow-hidden shadow-2xl shadow-black/15 border border-white/5 gap-3">
-        {/* Top Brand */}
-        <div className="flex flex-col items-center gap-1.5 shrink-0 w-full pb-2 border-b border-white/10">
+{/* Top Brand */}
+        <div className="flex flex-col items-center gap-1.5 shrink-0 w-full pb-3 border-b border-white/10">
           <button
             type="button"
             onClick={() => setActiveTab('home')}
-            className="w-11 h-11 rounded-2xl bg-white/10 hover:bg-white/15 flex items-center justify-center p-2 transition cursor-pointer"
+            className="w-14 h-14 rounded-2xl bg-white/10 hover:bg-white/15 flex items-center justify-center p-1.5 transition cursor-pointer"
             title="Gyaan2Gain Home"
           >
-            <img src={logoDark} alt="Gyaan2Gain" className="w-full h-full object-contain" />
+            <img
+              src={logoMarkNoText}
+              alt="Gyaan2Gain"
+              className="w-full h-full object-contain"
+            />
           </button>
-          <span className="text-[10px] font-extrabold tracking-widest uppercase text-white/80 leading-none">
-            G2G
+          <span className="text-[16px] font-extrabold tracking-tight text-white leading-tight text-center">
+            G<span className="text-[#5170FF]">2</span>G
           </span>
         </div>
 
