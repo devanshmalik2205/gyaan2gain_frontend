@@ -227,22 +227,53 @@ export function AdminModerationTab({ user, onToast }) {
     setActionBanner({ type: '', text: '' });
     try {
       const token = await user.getIdToken();
-      const res = await fetch(`${BACKEND_URL}/api/admin/reports/${reportId}`, {
+      const headers = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      };
+      // Send clean minimal payload (omit null action so strict backend validators don't reject it)
+      const bodyPayload = action ? { status, action } : { status };
+
+      let res = await fetch(`${BACKEND_URL}/api/admin/reports/${reportId}`, {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          status,
-          action,
-          reported_user_id: rep.reported_user_id || undefined,
-          listing_id: rep.listing_id || undefined,
-        }),
+        headers,
+        body: JSON.stringify(bodyPayload),
       });
+
+      // Fallback to PUT if backend registered PUT instead of PATCH
+      if (res.status === 404 || res.status === 405) {
+        res = await fetch(`${BACKEND_URL}/api/admin/reports/${reportId}`, {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify(bodyPayload),
+        });
+      }
+
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.success === false) {
-        throw new Error(data.message || `Failed to update report (${res.status})`);
+        // Fallback: if pausing a listing failed via admin report route, try pausing listing directly
+        if (action === 'PAUSE_LISTING' && rep.listing_id) {
+          const directPause = await fetch(`${BACKEND_URL}/api/listings/${rep.listing_id}`, {
+            method: 'PATCH',
+            headers,
+            body: JSON.stringify({ status: 'PAUSED' }),
+          }).catch(() => null);
+          if (directPause && directPause.ok) {
+            setReports((prev) =>
+              prev.map((item) =>
+                item.report_id === reportId ? { ...item, listing_status: 'PAUSED' } : item
+              )
+            );
+            emitSync(['admin', 'listings']);
+            const msg = 'Listing paused (report status update returned server error).';
+            setActionBanner({ type: 'success', text: msg });
+            onToast?.(msg);
+            return;
+          }
+        }
+        const detail = data.error || data.details || data.message || 'Failed to update report';
+        console.error('Admin report update failed:', res.status, data);
+        throw new Error(`${detail} (HTTP ${res.status})`);
       }
 
       // Immediately reflect change in UI
