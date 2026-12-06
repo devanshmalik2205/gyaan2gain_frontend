@@ -5,7 +5,32 @@ const LISTING_CONTACTS_KEY = 'g2g-listing-contacts';
 const BOOKING_CONTACTS_KEY = 'g2g-booking-contacts';
 const BOOKING_WINDOWS_KEY = 'g2g-booking-windows';
 
+const META_REGEX = /\s*\[\[G2G_META:([\s\S]*?)\]\]\s*$/;
+
 export const DEFAULT_MAX_DAILY_SESSIONS = 3;
+
+export function stripMetaTag(text) {
+  if (!text) return '';
+  return String(text).replace(META_REGEX, '').trim();
+}
+
+export function extractMetaTag(text) {
+  if (!text) return null;
+  const match = String(text).match(META_REGEX);
+  if (!match) return null;
+  try {
+    return JSON.parse(match[1]);
+  } catch {
+    return null;
+  }
+}
+
+export function encodeMetaTag(cleanText, metaObj) {
+  const base = stripMetaTag(cleanText || '');
+  if (!metaObj || Object.keys(metaObj).length === 0) return base;
+  const compact = JSON.stringify(metaObj);
+  return base ? `${base}\n[[G2G_META:${compact}]]` : `[[G2G_META:${compact}]]`;
+}
 
 export function saveStoredBookingWindow(bookingId, { start_time, duration_minutes }) {
   if (!bookingId) return;
@@ -25,7 +50,7 @@ export function saveStoredBookingWindow(bookingId, { start_time, duration_minute
   }
 }
 
-export function getBookingWindow(booking) {
+export function getBookingWindow(booking, listingsList = []) {
   if (!booking) return { startMs: null, endMs: null, durationMinutes: 60 };
   let stored = null;
   try {
@@ -40,15 +65,37 @@ export function getBookingWindow(booking) {
   const startMs = startIso ? new Date(startIso).getTime() : null;
   const validStartMs = startMs && !Number.isNaN(startMs) ? startMs : null;
 
+  // Check if the listing has an explicit scheduled slot matching booking.start_time (works cross-device!)
+  let matchedSlotEndMs = null;
+  if (validStartMs && booking.listing_id && Array.isArray(listingsList)) {
+    const lst = listingsList.find((l) => l.listing_id === booking.listing_id);
+    if (lst) {
+      const slots = getListingSchedule(lst);
+      const startDateKey = getLocalDateKey(validStartMs);
+      const dt = new Date(validStartMs);
+      const startHHMM = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+      const match = slots.find(
+        (s) => s.date === startDateKey && String(s.start_time || '').slice(0, 5) === startHHMM && s.end_time
+      );
+      if (match) {
+        const endCandidate = new Date(`${match.date}T${String(match.end_time).slice(0, 5)}:00`).getTime();
+        if (!Number.isNaN(endCandidate) && endCandidate > validStartMs) {
+          matchedSlotEndMs = endCandidate;
+        }
+      }
+    }
+  }
+
   const durationMinutes = Number(booking.duration_minutes || stored?.duration_minutes || 60);
 
   if (validStartMs) {
-    // Always compute end from scheduled start_time + duration so accepting early never ends early
     const apiEndMs = booking.end_time ? new Date(booking.end_time).getTime() : null;
-    const computedEndMs = validStartMs + durationMinutes * 60000;
+    const computedEndMs = matchedSlotEndMs || validStartMs + durationMinutes * 60000;
     const endMs =
       stored?.end_time
         ? new Date(stored.end_time).getTime()
+        : matchedSlotEndMs
+        ? matchedSlotEndMs
         : apiEndMs && !Number.isNaN(apiEndMs) && apiEndMs > validStartMs
         ? apiEndMs
         : computedEndMs;
@@ -91,6 +138,10 @@ export function getListingContact(listing) {
   if (apiPhone || apiEmail) {
     return { phone: apiPhone, email: apiEmail };
   }
+  const meta = extractMetaTag(listing.description);
+  if (meta?.phone || meta?.email) {
+    return { phone: meta.phone || '', email: meta.email || '' };
+  }
   try {
     const raw = localStorage.getItem(LISTING_CONTACTS_KEY);
     const map = raw ? JSON.parse(raw) : {};
@@ -115,7 +166,7 @@ export function saveStoredBookingContact(bookingId, contact) {
   }
 }
 
-export function getBookingContact(booking) {
+export function getBookingContact(booking, listingsList = []) {
   if (!booking) return { phone: '', email: '' };
   const isTeacher = booking.role === 'TEACHER';
   const apiPhone = isTeacher
@@ -126,6 +177,23 @@ export function getBookingContact(booking) {
     : booking.teacher_email || booking.contact_email || '';
   if (apiPhone || apiEmail) {
     return { phone: apiPhone, email: apiEmail };
+  }
+  const noteMeta = extractMetaTag(booking.learner_notes);
+  if (isTeacher && (noteMeta?.phone || noteMeta?.email)) {
+    return { phone: noteMeta.phone || '', email: noteMeta.email || '' };
+  }
+  if (!isTeacher) {
+    const descMeta = extractMetaTag(booking.listing_description);
+    if (descMeta?.phone || descMeta?.email) {
+      return { phone: descMeta.phone || '', email: descMeta.email || '' };
+    }
+    if (booking.listing_id && Array.isArray(listingsList)) {
+      const lst = listingsList.find((l) => l.listing_id === booking.listing_id);
+      if (lst) {
+        const lstContact = getListingContact(lst);
+        if (lstContact.phone || lstContact.email) return lstContact;
+      }
+    }
   }
   try {
     if (isTeacher) {
@@ -226,6 +294,15 @@ export function getListingSchedule(listing, storedMap = null) {
   if (Array.isArray(listing.schedule_slots) && listing.schedule_slots.length > 0) {
     return listing.schedule_slots;
   }
+  const meta = extractMetaTag(listing.description);
+  if (Array.isArray(meta?.slots) && meta.slots.length > 0) {
+    return meta.slots.map((s, idx) => ({
+      id: s.id || `meta-slot-${idx}-${s.date}-${s.start_time}`,
+      date: s.date,
+      start_time: s.start_time,
+      end_time: s.end_time,
+    }));
+  }
   const map = storedMap || readStoredListingSchedules();
   if (listing.listing_id && Array.isArray(map[listing.listing_id])) {
     return map[listing.listing_id];
@@ -252,6 +329,11 @@ export function getListingDailyLimit(listing, storedMap = null) {
   const fromApi = listing.max_daily_sessions;
   if (fromApi !== undefined && fromApi !== null && fromApi !== '') {
     const n = Number(fromApi);
+    if (Number.isFinite(n) && n >= 0) return Math.floor(n);
+  }
+  const meta = extractMetaTag(listing.description);
+  if (meta?.maxDaily !== undefined && meta?.maxDaily !== null) {
+    const n = Number(meta.maxDaily);
     if (Number.isFinite(n) && n >= 0) return Math.floor(n);
   }
   const map = storedMap || readStoredDailyLimits();

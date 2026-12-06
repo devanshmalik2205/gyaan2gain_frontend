@@ -17,6 +17,8 @@ import {
   isValidPhone,
   getLocalDateKey,
   formatTime12h,
+  encodeMetaTag,
+  stripMetaTag,
 } from '../utils/listingLimits.js';
 import { BookingSlotTimetable } from './InteractiveTimetable.jsx';
 import { emitSync } from '../utils/useRealtimeSync.js';
@@ -186,11 +188,22 @@ export function CreateListingModal({
     setSubmitting(true);
     try {
       const token = await user.getIdToken();
+      const compactSlots = sortedSlots.map((s) => ({
+        date: s.date,
+        start_time: s.start_time,
+        end_time: s.end_time,
+      }));
+      const encodedDescription = encodeMetaTag(form.description, {
+        maxDaily: parsedDailyLimit,
+        slots: compactSlots,
+        phone: form.contact_phone.trim(),
+        email: form.contact_email.trim() || '',
+      });
       const payload = {
         skill_id: useCustomSkill ? null : form.skill_id,
         custom_skill_name: useCustomSkill ? form.custom_skill_name : null,
         title: form.title,
-        description: form.description,
+        description: encodedDescription,
         pricing_type: form.pricing_type,
         price: Number(form.price || 0),
         max_daily_sessions: parsedDailyLimit,
@@ -711,7 +724,10 @@ export function ListingBookingModal({
           listing_id: listing.listing_id,
           booking_type: bookingType,
           start_time: startTime ? new Date(startTime).toISOString() : null,
-          learner_notes: notes,
+          learner_notes: encodeMetaTag(notes, {
+            phone: studentPhone.trim(),
+            email: studentEmail.trim() || '',
+          }),
           learner_phone: studentPhone.trim(),
           learner_email: studentEmail.trim() || null,
         }),
@@ -798,7 +814,7 @@ export function ListingBookingModal({
 
           {/* Description */}
           <div className="p-4 rounded-2xl bg-[#f8f8f6] dark:bg-white/[0.04] text-sm text-slate-700 dark:text-gray-300 leading-relaxed">
-            {listing.description}
+            {stripMetaTag(listing.description)}
           </div>
 
           {/* Listing Scheduled Slots Summary */}

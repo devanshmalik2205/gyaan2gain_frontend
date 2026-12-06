@@ -9,11 +9,14 @@ import {
   saveStoredDailyLimit,
   getListingSchedule,
   saveStoredListingSchedule,
+  getListingContact,
   deleteStoredListingMeta,
   readDeletedListingIds,
   markListingDeletedLocally,
   getLocalDateKey,
   formatTime12h,
+  encodeMetaTag,
+  stripMetaTag,
 } from '../utils/listingLimits.js';
 import { useRealtimeSync, emitSync } from '../utils/useRealtimeSync.js';
 
@@ -126,6 +129,20 @@ export default function MyListingsSection({ user, onOpenCreateListing, onListing
     try {
       const parsedDailyLimit = Math.max(0, Math.floor(Number(editForm.max_daily_sessions || 0)));
       const nextSlots = editForm.schedule_slots || [];
+      const currentItem = listings.find((l) => l.listing_id === listingId);
+      const existingContact = getListingContact(currentItem);
+      const encodedDescription = currentItem
+        ? encodeMetaTag(currentItem.description, {
+            maxDaily: parsedDailyLimit,
+            slots: nextSlots.map((s) => ({
+              date: s.date,
+              start_time: s.start_time,
+              end_time: s.end_time,
+            })),
+            phone: existingContact.phone || '',
+            email: existingContact.email || '',
+          })
+        : undefined;
       const token = await user.getIdToken();
       const res = await fetch(`${BACKEND_URL}/api/listings/${listingId}`, {
         method: 'PATCH',
@@ -139,6 +156,7 @@ export default function MyListingsSection({ user, onOpenCreateListing, onListing
           trial_available: editForm.trial_available,
           max_daily_sessions: parsedDailyLimit,
           schedule_slots: nextSlots,
+          ...(encodedDescription !== undefined ? { description: encodedDescription } : {}),
         }),
       });
       const data = await res.json();
@@ -297,7 +315,7 @@ export default function MyListingsSection({ user, onOpenCreateListing, onListing
                       {item.title}
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-gray-400 line-clamp-1">
-                      {item.description}
+                      {stripMetaTag(item.description)}
                     </p>
                     {(() => {
                       const slots = getListingSchedule(item);

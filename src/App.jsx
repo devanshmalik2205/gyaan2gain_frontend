@@ -39,6 +39,7 @@ import {
   getBookingWindow,
   getListingSchedule,
   formatTime12h,
+  stripMetaTag,
 } from './utils/listingLimits.js';
 import { useRealtimeSync, emitSync } from './utils/useRealtimeSync.js';
 import { PROFILE_AVATARS, resolveAvatarSrc } from './utils/profileAvatars.js';
@@ -707,10 +708,10 @@ function formatTrialCountdown(trialEnd) {
   return `${hrs}h ${mins}m left`;
 }
 
-function formatLiveSessionTimer(bookingOrEndTime, nowMs) {
+function formatLiveSessionTimer(bookingOrEndTime, nowMs, listingsList = []) {
   const isObj = bookingOrEndTime && typeof bookingOrEndTime === 'object';
   const { startMs, endMs } = isObj
-    ? getBookingWindow(bookingOrEndTime)
+    ? getBookingWindow(bookingOrEndTime, listingsList)
     : { startMs: null, endMs: bookingOrEndTime ? new Date(bookingOrEndTime).getTime() : null };
 
   // 1. Scheduled in the future — wait until scheduled start_time before starting timer
@@ -1146,7 +1147,7 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
     if (isGuest || !user || bookings.length === 0) return;
     for (const bk of bookings) {
       if (bk.status === 'ACTIVE' || bk.status === 'ACCEPTED') {
-        const { startMs, endMs } = getBookingWindow(bk);
+        const { startMs, endMs } = getBookingWindow(bk, listings);
         const hasStarted = !startMs || nowMs >= startMs;
         if (
           hasStarted &&
@@ -2008,7 +2009,7 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                                 {item.title}
                               </h3>
                               <p className="text-xs text-slate-500 dark:text-gray-400 line-clamp-2 mb-3">
-                                {item.description}
+                                {stripMetaTag(item.description)}
                               </p>
 
                               {itemSlots.length > 0 && (
@@ -2225,8 +2226,9 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                     <BookingsScheduleTimetable
                       bookings={filteredBookings}
                       myListings={myListings}
+                      allListings={listings}
                       nowMs={nowMs}
-                      formatLiveSessionTimer={formatLiveSessionTimer}
+                      formatLiveSessionTimer={(bk, t) => formatLiveSessionTimer(bk, t, listings)}
                       formatTrialCountdown={formatTrialCountdown}
                       updatingBookingId={updatingBookingId}
                       onBookingAction={handleBookingAction}
@@ -2286,7 +2288,7 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                                         )}
 
                                         {(b.status === 'ACCEPTED' || b.status === 'ACTIVE') && (() => {
-                                          const timer = formatLiveSessionTimer(b, nowMs);
+                                          const timer = formatLiveSessionTimer(b, nowMs, listings);
                                           return (
                                             <span
                                               className={`inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
@@ -2321,13 +2323,13 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                                             })}
                                           </p>
                                         )}
-                                        {b.learner_notes && (
+                                        {stripMetaTag(b.learner_notes) && (
                                           <p className="text-[11px] italic text-slate-500 dark:text-gray-400 mt-1 line-clamp-2">
-                                            “{b.learner_notes}”
+                                            “{stripMetaTag(b.learner_notes)}”
                                           </p>
                                         )}
                                         {(() => {
-                                          const contact = getBookingContact(b);
+                                          const contact = getBookingContact(b, listings);
                                           if (!contact.phone && !contact.email) return null;
                                           return (
                                             <div className="flex flex-wrap items-center gap-2 pt-1.5 text-[11px] font-bold">

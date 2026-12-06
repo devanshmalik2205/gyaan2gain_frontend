@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   ChevronLeft, ChevronRight, Clock, Calendar, Check, User, Flag, ArrowUpRight, Phone, Mail
 } from 'lucide-react';
-import { getLocalDateKey, getListingSchedule, formatTime12h, getBookingContact } from '../utils/listingLimits.js';
+import { getLocalDateKey, getListingSchedule, formatTime12h, getBookingContact, stripMetaTag } from '../utils/listingLimits.js';
 
 const DAY_NAMES_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_NAMES_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -306,6 +306,7 @@ export function BookingSlotTimetable({
 export function BookingsScheduleTimetable({
   bookings = [],
   myListings = [],
+  allListings = [],
   nowMs,
   formatLiveSessionTimer,
   formatTrialCountdown,
@@ -584,13 +585,13 @@ export function BookingsScheduleTimetable({
                   {Number(b.expected_amount) === 0 ? 'Free Swap' : `₹${Number(b.expected_amount).toFixed(0)}`}
                 </span>
               </p>
-              {b.learner_notes && (
+              {stripMetaTag(b.learner_notes) && (
                 <p className="text-xs italic text-slate-500 dark:text-gray-400">
-                  “{b.learner_notes}”
+                  “{stripMetaTag(b.learner_notes)}”
                 </p>
               )}
               {(() => {
-                const contact = getBookingContact(b);
+                const contact = getBookingContact(b, allListings);
                 if (!contact.phone && !contact.email) return null;
                 return (
                   <div className="flex flex-wrap items-center gap-3 pt-0.5 text-xs font-bold">
