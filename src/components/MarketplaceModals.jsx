@@ -652,6 +652,12 @@ export function ListingBookingModal({
       setBookingType(listing.trial_available ? 'TRIAL' : 'INSTANT');
       setError('');
       setNotes('');
+      const slots = getListingSchedule(listing);
+      if (slots.length > 0 && slots[0]?.date && slots[0]?.start_time) {
+        setStartTime(`${slots[0].date}T${String(slots[0].start_time).slice(0, 5)}`);
+      } else {
+        setStartTime('');
+      }
       if (user?.email && !studentEmail) {
         setStudentEmail(user.email);
       }
@@ -667,6 +673,7 @@ export function ListingBookingModal({
   const dailyLimitReached = maxDailySessions > 0 && usedToday >= maxDailySessions;
   const avatarSrc = resolveAvatarSrc(listing.provider_avatar);
   const scheduleSlots = getListingSchedule(listing);
+  const hasFixedSchedule = scheduleSlots.length > 0;
   const availability = Array.isArray(listing.availability) ? listing.availability : [];
 
   const handleBook = async (e) => {
@@ -679,6 +686,10 @@ export function ListingBookingModal({
     if (isOwnListing) return;
     if (dailyLimitReached) {
       setError(`Daily session limit reached (${maxDailySessions}/${maxDailySessions} sessions today). Please try again tomorrow.`);
+      return;
+    }
+    if (hasFixedSchedule && !startTime) {
+      setError('This listing has a fixed schedule. Please select one of the mentor’s scheduled slots above.');
       return;
     }
     if (!isValidPhone(studentPhone)) {
@@ -888,18 +899,20 @@ export function ListingBookingModal({
                 onSelectSlot={(val) => setStartTime(val)}
               />
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400 mb-1.5 ml-2">
-                    Or Custom Date & Time
-                  </label>
-                  <input
-                    type="datetime-local"
-                    value={startTime}
-                    onChange={(e) => setStartTime(e.target.value)}
-                    className="w-full px-4 py-3 rounded-2xl bg-[#f4f4f1] dark:bg-white/[0.05] text-xs font-bold text-slate-900 dark:text-white outline-none"
-                  />
-                </div>
+              <div className={`grid grid-cols-1 ${hasFixedSchedule ? '' : 'sm:grid-cols-2'} gap-3`}>
+                {!hasFixedSchedule && (
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400 mb-1.5 ml-2">
+                      Or Custom Date & Time
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={startTime}
+                      onChange={(e) => setStartTime(e.target.value)}
+                      className="w-full px-4 py-3 rounded-2xl bg-[#f4f4f1] dark:bg-white/[0.05] text-xs font-bold text-slate-900 dark:text-white outline-none"
+                    />
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400 mb-1.5 ml-2">

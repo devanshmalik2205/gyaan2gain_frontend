@@ -242,7 +242,7 @@ export function BookingSlotTimetable({
         </div>
       ) : slotsForActiveDay.slots.length === 0 ? (
         <div className="p-3 rounded-xl bg-white/80 dark:bg-white/[0.04] border border-dashed border-slate-300 dark:border-white/15 text-slate-500 dark:text-gray-400 text-xs font-semibold text-center">
-          No scheduled slot on {DAY_NAMES_SHORT[activeDate.getDay()]} {activeDate.getDate()}. Pick a green-dotted date above or propose a custom time below.
+          No scheduled slot on {DAY_NAMES_SHORT[activeDate.getDay()]} {activeDate.getDate()}. Pick a green-dotted date above to book one of the mentor’s fixed slots.
         </div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
@@ -545,11 +545,22 @@ export function BookingsScheduleTimetable({
                 <span className="text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-gray-200">
                   {b.status}
                 </span>
-                {(b.status === 'ACCEPTED' || b.status === 'ACTIVE') && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
-                    <Clock className="w-3 h-3" /> {formatLiveSessionTimer(b.end_time, nowMs)}
-                  </span>
-                )}
+                {(b.status === 'ACCEPTED' || b.status === 'ACTIVE') && (() => {
+                  const timer = formatLiveSessionTimer(b, nowMs);
+                  const isScheduled = timer?.phase === 'scheduled';
+                  const label = typeof timer === 'string' ? timer : timer?.label;
+                  return (
+                    <span
+                      className={`inline-flex items-center gap-1 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full ${
+                        isScheduled
+                          ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                          : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      }`}
+                    >
+                      <Clock className={`w-3 h-3 ${!isScheduled ? 'animate-spin' : ''}`} /> {label}
+                    </span>
+                  );
+                })()}
                 {b.status === 'TRIAL_ACTIVE' && (
                   <span className="text-[11px] font-extrabold text-teal-600 dark:text-teal-400">
                     {formatTrialCountdown(b.trial_end)}
@@ -625,7 +636,7 @@ export function BookingsScheduleTimetable({
                     onClick={() => onBookingAction(b.booking_id, 'ACCEPT', { duration_minutes: acceptDuration })}
                     className="px-4 py-2 rounded-xl bg-teal-400 hover:bg-teal-300 text-slate-950 text-xs font-extrabold cursor-pointer"
                   >
-                    Accept & Start
+                    Accept
                   </button>
                   <button
                     type="button"

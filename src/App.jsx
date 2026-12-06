@@ -35,6 +35,10 @@ import {
   readStoredDailyLimits,
   readDeletedListingIds,
   getBookingContact,
+  saveStoredBookingWindow,
+  getBookingWindow,
+  getListingSchedule,
+  formatTime12h,
 } from './utils/listingLimits.js';
 import { useRealtimeSync, emitSync } from './utils/useRealtimeSync.js';
 import { PROFILE_AVATARS, resolveAvatarSrc } from './utils/profileAvatars.js';
@@ -703,18 +707,37 @@ function formatTrialCountdown(trialEnd) {
   return `${hrs}h ${mins}m left`;
 }
 
-function formatLiveSessionTimer(endTime, nowMs) {
-  if (!endTime) return 'Session Live';
-  const diffMs = new Date(endTime).getTime() - nowMs;
-  if (diffMs <= 0) return '00:00 · Ended';
+function formatLiveSessionTimer(bookingOrEndTime, nowMs) {
+  const isObj = bookingOrEndTime && typeof bookingOrEndTime === 'object';
+  const { startMs, endMs } = isObj
+    ? getBookingWindow(bookingOrEndTime)
+    : { startMs: null, endMs: bookingOrEndTime ? new Date(bookingOrEndTime).getTime() : null };
+
+  // 1. Scheduled in the future — wait until scheduled start_time before starting timer
+  if (startMs && nowMs < startMs) {
+    const waitSec = Math.max(0, Math.floor((startMs - nowMs) / 1000));
+    const days = Math.floor(waitSec / 86400);
+    const hrs = Math.floor((waitSec % 86400) / 3600);
+    const mins = Math.floor((waitSec % 3600) / 60);
+    const secs = waitSec % 60;
+    if (days > 0) return { phase: 'scheduled', label: `Starts in ${days}d ${hrs}h` };
+    if (hrs > 0) return { phase: 'scheduled', label: `Starts in ${hrs}h ${mins}m` };
+    return { phase: 'scheduled', label: `Starts in ${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}` };
+  }
+
+  // 2. Live countdown between start_time and end_time
+  if (!endMs) return { phase: 'live', label: 'Session Live' };
+  const diffMs = endMs - nowMs;
+  if (diffMs <= 0) return { phase: 'ended', label: '00:00 · Ended' };
   const totalSec = Math.floor(diffMs / 1000);
   const hrs = Math.floor(totalSec / 3600);
   const mins = Math.floor((totalSec % 3600) / 60);
   const secs = totalSec % 60;
-  if (hrs > 0) {
-    return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-  }
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  const clockStr =
+    hrs > 0
+      ? `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+      : `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  return { phase: 'live', label: `Live · ${clockStr}` };
 }
 
 const VALID_TABS = ['home', 'search', 'bookings', 'profile', 'admin'];
@@ -1024,13 +1047,32 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
     setUpdatingBookingId(bookingId);
     try {
       const token = await user.getIdToken();
+      const existingBooking = bookings.find((b) => b.booking_id === bookingId);
+      const payload = { action, ...extraBody };
+
+      // When accepting a scheduled booking, preserve its scheduled start_time and compute end_time = start_time + duration
+      if ((action === 'ACCEPT' || action === 'CONTINUE_TRIAL') && existingBooking) {
+        const dur = Number(extraBody.duration_minutes || 60);
+        if (existingBooking.start_time) {
+          const startMs = new Date(existingBooking.start_time).getTime();
+          if (!Number.isNaN(startMs)) {
+            payload.start_time = new Date(startMs).toISOString();
+            payload.end_time = new Date(startMs + dur * 60000).toISOString();
+            saveStoredBookingWindow(bookingId, {
+              start_time: payload.start_time,
+              duration_minutes: dur,
+            });
+          }
+        }
+      }
+
       const res = await fetch(`${BACKEND_URL}/api/bookings/${bookingId}/status`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ action, ...extraBody }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -1103,14 +1145,18 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
   useEffect(() => {
     if (isGuest || !user || bookings.length === 0) return;
     for (const bk of bookings) {
-      if (
-        (bk.status === 'ACTIVE' || bk.status === 'ACCEPTED') &&
-        bk.end_time &&
-        new Date(bk.end_time).getTime() <= nowMs &&
-        !autoCompletedRef.current.has(bk.booking_id)
-      ) {
-        autoCompletedRef.current.add(bk.booking_id);
-        handleBookingAction(bk.booking_id, 'COMPLETE');
+      if (bk.status === 'ACTIVE' || bk.status === 'ACCEPTED') {
+        const { startMs, endMs } = getBookingWindow(bk);
+        const hasStarted = !startMs || nowMs >= startMs;
+        if (
+          hasStarted &&
+          endMs &&
+          nowMs >= endMs &&
+          !autoCompletedRef.current.has(bk.booking_id)
+        ) {
+          autoCompletedRef.current.add(bk.booking_id);
+          handleBookingAction(bk.booking_id, 'COMPLETE');
+        }
       }
     }
   }, [nowMs, bookings, isGuest, user]);
@@ -1699,6 +1745,18 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                                     ? 'Peer Exchange'
                                     : `₹${Number(item.price).toFixed(0)}${formatPricingUnit(item.pricing_type)}`}
                                 </p>
+                                {(() => {
+                                  const slots = getListingSchedule(item);
+                                  if (slots.length === 0) return null;
+                                  const first = slots[0];
+                                  return (
+                                    <p className="text-[10px] font-bold text-indigo-700 dark:text-indigo-300 truncate flex items-center gap-1">
+                                      <Calendar className="w-3 h-3 shrink-0" />
+                                      {new Date(`${first.date}T00:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric' })} · {formatTime12h(first.start_time)}
+                                      {slots.length > 1 ? ` (+${slots.length - 1})` : ''}
+                                    </p>
+                                  );
+                                })()}
                               </div>
                               <span className="w-9 h-9 rounded-full border border-slate-900/15 dark:border-white/20 flex items-center justify-center text-slate-900 dark:text-white shrink-0">
                                 <ArrowUpRight className="w-4 h-4" />
@@ -1913,6 +1971,7 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                           dailySessionCounts[item.listing_id] || 0
                         );
                         const slotsLeftToday = maxDaily > 0 ? Math.max(0, maxDaily - usedToday) : null;
+                        const itemSlots = getListingSchedule(item);
 
                         return (
                           <SpotlightCard
@@ -1948,9 +2007,32 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                               <h3 className="text-lg font-extrabold text-slate-900 dark:text-white mb-1.5 line-clamp-1">
                                 {item.title}
                               </h3>
-                              <p className="text-xs text-slate-500 dark:text-gray-400 line-clamp-2 mb-4">
+                              <p className="text-xs text-slate-500 dark:text-gray-400 line-clamp-2 mb-3">
                                 {item.description}
                               </p>
+
+                              {itemSlots.length > 0 && (
+                                <div className="mb-4 p-2.5 rounded-xl bg-[#f8f8f6] dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/10 space-y-1.5">
+                                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-300 flex items-center gap-1">
+                                    <Calendar className="w-3 h-3" /> Fixed Schedule
+                                  </span>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {itemSlots.slice(0, 2).map((slot) => (
+                                      <span
+                                        key={slot.id}
+                                        className="px-2 py-0.5 rounded-full bg-white dark:bg-white/10 text-[10px] font-bold text-slate-700 dark:text-gray-200 border border-slate-200/70 dark:border-white/10"
+                                      >
+                                        {new Date(`${slot.date}T00:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric' })} · {formatTime12h(slot.start_time)}–{formatTime12h(slot.end_time)}
+                                      </span>
+                                    ))}
+                                    {itemSlots.length > 2 && (
+                                      <span className="text-[10px] font-bold text-slate-400 self-center">
+                                        +{itemSlots.length - 2} more
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
 
                               <div
                                 className="flex items-center gap-2.5 mb-5 cursor-pointer group"
@@ -2203,12 +2285,21 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                                           </span>
                                         )}
 
-                                        {(b.status === 'ACCEPTED' || b.status === 'ACTIVE') && (
-                                          <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
-                                            <Clock className="w-3 h-3 animate-spin" />
-                                            {formatLiveSessionTimer(b.end_time, nowMs)}
-                                          </span>
-                                        )}
+                                        {(b.status === 'ACCEPTED' || b.status === 'ACTIVE') && (() => {
+                                          const timer = formatLiveSessionTimer(b, nowMs);
+                                          return (
+                                            <span
+                                              className={`inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                                                timer.phase === 'scheduled'
+                                                  ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                                                  : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                              }`}
+                                            >
+                                              <Clock className={`w-3 h-3 ${timer.phase === 'live' ? 'animate-spin' : ''}`} />
+                                              {timer.label}
+                                            </span>
+                                          );
+                                        })()}
                                       </div>
 
                                       <div>
@@ -2318,7 +2409,7 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                                               }
                                               className="py-1.5 rounded-xl bg-teal-400 hover:bg-teal-300 text-slate-950 text-xs font-extrabold cursor-pointer"
                                             >
-                                              Accept & Start
+                                              Accept
                                             </button>
                                             <button
                                               type="button"

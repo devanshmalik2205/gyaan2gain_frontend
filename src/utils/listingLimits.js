@@ -3,8 +3,66 @@ const SCHEDULE_STORAGE_KEY = 'g2g-listing-schedules';
 const DELETED_LISTINGS_KEY = 'g2g-deleted-listings';
 const LISTING_CONTACTS_KEY = 'g2g-listing-contacts';
 const BOOKING_CONTACTS_KEY = 'g2g-booking-contacts';
+const BOOKING_WINDOWS_KEY = 'g2g-booking-windows';
 
 export const DEFAULT_MAX_DAILY_SESSIONS = 3;
+
+export function saveStoredBookingWindow(bookingId, { start_time, duration_minutes }) {
+  if (!bookingId) return;
+  try {
+    const raw = localStorage.getItem(BOOKING_WINDOWS_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    const dur = Math.max(1, Number(duration_minutes || 60));
+    const startMs = start_time ? new Date(start_time).getTime() : null;
+    map[bookingId] = {
+      start_time: startMs && !Number.isNaN(startMs) ? new Date(startMs).toISOString() : null,
+      duration_minutes: dur,
+      end_time: startMs && !Number.isNaN(startMs) ? new Date(startMs + dur * 60000).toISOString() : null,
+    };
+    localStorage.setItem(BOOKING_WINDOWS_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getBookingWindow(booking) {
+  if (!booking) return { startMs: null, endMs: null, durationMinutes: 60 };
+  let stored = null;
+  try {
+    const raw = localStorage.getItem(BOOKING_WINDOWS_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    stored = map[booking.booking_id] || null;
+  } catch {
+    stored = null;
+  }
+
+  const startIso = booking.start_time || stored?.start_time || null;
+  const startMs = startIso ? new Date(startIso).getTime() : null;
+  const validStartMs = startMs && !Number.isNaN(startMs) ? startMs : null;
+
+  const durationMinutes = Number(booking.duration_minutes || stored?.duration_minutes || 60);
+
+  if (validStartMs) {
+    // Always compute end from scheduled start_time + duration so accepting early never ends early
+    const apiEndMs = booking.end_time ? new Date(booking.end_time).getTime() : null;
+    const computedEndMs = validStartMs + durationMinutes * 60000;
+    const endMs =
+      stored?.end_time
+        ? new Date(stored.end_time).getTime()
+        : apiEndMs && !Number.isNaN(apiEndMs) && apiEndMs > validStartMs
+        ? apiEndMs
+        : computedEndMs;
+    return { startMs: validStartMs, endMs, durationMinutes };
+  }
+
+  // Fallback for unscheduled (flexible) bookings: use backend end_time directly
+  const apiEndMs = booking.end_time ? new Date(booking.end_time).getTime() : null;
+  return {
+    startMs: null,
+    endMs: apiEndMs && !Number.isNaN(apiEndMs) ? apiEndMs : null,
+    durationMinutes,
+  };
+}
 
 export function isValidPhone(phone) {
   const digits = String(phone || '').replace(/\D/g, '');
