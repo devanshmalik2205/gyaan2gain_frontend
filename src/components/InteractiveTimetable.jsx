@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import {
-  ChevronLeft, ChevronRight, Clock, Calendar, Check, User, Flag, ArrowUpRight
+  ChevronLeft, ChevronRight, Clock, Calendar, Check, User, Flag, ArrowUpRight, Phone, Mail
 } from 'lucide-react';
-import { getLocalDateKey, getListingSchedule, formatTime12h } from '../utils/listingLimits.js';
+import { getLocalDateKey, getListingSchedule, formatTime12h, getBookingContact } from '../utils/listingLimits.js';
 
 const DAY_NAMES_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_NAMES_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -578,6 +578,30 @@ export function BookingsScheduleTimetable({
                   “{b.learner_notes}”
                 </p>
               )}
+              {(() => {
+                const contact = getBookingContact(b);
+                if (!contact.phone && !contact.email) return null;
+                return (
+                  <div className="flex flex-wrap items-center gap-3 pt-0.5 text-xs font-bold">
+                    {contact.phone && (
+                      <a
+                        href={`tel:${contact.phone}`}
+                        className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 hover:underline"
+                      >
+                        <Phone className="w-3.5 h-3.5" /> {contact.phone}
+                      </a>
+                    )}
+                    {contact.email && (
+                      <a
+                        href={`mailto:${contact.email}`}
+                        className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-300 hover:underline"
+                      >
+                        <Mail className="w-3.5 h-3.5" /> {contact.email}
+                      </a>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Role-Aware Quick Actions */}

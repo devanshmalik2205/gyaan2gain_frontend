@@ -1,8 +1,87 @@
 const STORAGE_KEY = 'g2g-listing-daily-limits';
 const SCHEDULE_STORAGE_KEY = 'g2g-listing-schedules';
 const DELETED_LISTINGS_KEY = 'g2g-deleted-listings';
+const LISTING_CONTACTS_KEY = 'g2g-listing-contacts';
+const BOOKING_CONTACTS_KEY = 'g2g-booking-contacts';
 
 export const DEFAULT_MAX_DAILY_SESSIONS = 3;
+
+export function isValidPhone(phone) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  return digits.length >= 10 && digits.length <= 15;
+}
+
+export function saveStoredListingContact(listingId, contact) {
+  if (!listingId || !contact) return;
+  try {
+    const raw = localStorage.getItem(LISTING_CONTACTS_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    map[listingId] = {
+      phone: String(contact.phone || '').trim(),
+      email: String(contact.email || '').trim(),
+    };
+    localStorage.setItem(LISTING_CONTACTS_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getListingContact(listing) {
+  if (!listing) return { phone: '', email: '' };
+  const apiPhone = listing.contact_phone || listing.provider_phone || '';
+  const apiEmail = listing.contact_email || listing.provider_email || '';
+  if (apiPhone || apiEmail) {
+    return { phone: apiPhone, email: apiEmail };
+  }
+  try {
+    const raw = localStorage.getItem(LISTING_CONTACTS_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    return map[listing.listing_id] || { phone: '', email: '' };
+  } catch {
+    return { phone: '', email: '' };
+  }
+}
+
+export function saveStoredBookingContact(bookingId, contact) {
+  if (!bookingId || !contact) return;
+  try {
+    const raw = localStorage.getItem(BOOKING_CONTACTS_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    map[bookingId] = {
+      phone: String(contact.phone || '').trim(),
+      email: String(contact.email || '').trim(),
+    };
+    localStorage.setItem(BOOKING_CONTACTS_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getBookingContact(booking) {
+  if (!booking) return { phone: '', email: '' };
+  const isTeacher = booking.role === 'TEACHER';
+  const apiPhone = isTeacher
+    ? booking.learner_phone || booking.student_phone || ''
+    : booking.teacher_phone || booking.contact_phone || '';
+  const apiEmail = isTeacher
+    ? booking.learner_email || booking.student_email || ''
+    : booking.teacher_email || booking.contact_email || '';
+  if (apiPhone || apiEmail) {
+    return { phone: apiPhone, email: apiEmail };
+  }
+  try {
+    if (isTeacher) {
+      const raw = localStorage.getItem(BOOKING_CONTACTS_KEY);
+      const map = raw ? JSON.parse(raw) : {};
+      return map[booking.booking_id] || { phone: '', email: '' };
+    }
+    const raw = localStorage.getItem(LISTING_CONTACTS_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    return map[booking.listing_id] || { phone: '', email: '' };
+  } catch {
+    return { phone: '', email: '' };
+  }
+}
 
 export function readDeletedListingIds() {
   try {

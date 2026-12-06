@@ -4,7 +4,7 @@ import {
   LogOut, Lock, X, Check, ArrowLeft, Briefcase, GraduationCap,
   ChevronLeft, Plus, Sparkles, Bell, Clock,
   ArrowUpRight, Flame, CheckCircle2, Compass, Layers,
-  SlidersHorizontal, Play, Flag, ShieldAlert
+  SlidersHorizontal, Play, Flag, ShieldAlert, Phone, Mail
 } from 'lucide-react';
 import { initializeApp } from 'firebase/app';
 import {
@@ -34,6 +34,7 @@ import {
   countSessionsForListingOnDate,
   readStoredDailyLimits,
   readDeletedListingIds,
+  getBookingContact,
 } from './utils/listingLimits.js';
 import { useRealtimeSync, emitSync } from './utils/useRealtimeSync.js';
 import { PROFILE_AVATARS, resolveAvatarSrc } from './utils/profileAvatars.js';
@@ -716,12 +717,31 @@ function formatLiveSessionTimer(endTime, nowMs) {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+const VALID_TABS = ['home', 'search', 'bookings', 'profile', 'admin'];
+
+function readInitialTab(isAdmin) {
+  if (typeof window === 'undefined') return 'home';
+  const hashTab = window.location.hash.replace(/^#/, '');
+  if (VALID_TABS.includes(hashTab) && (hashTab !== 'admin' || isAdmin)) {
+    return hashTab;
+  }
+  try {
+    const saved = sessionStorage.getItem('g2g-active-tab');
+    if (VALID_TABS.includes(saved) && (saved !== 'admin' || isAdmin)) {
+      return saved;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'home';
+}
+
 // ==========================================
 // REHAULED MAIN APPLICATION SHELL & HOME
 // ==========================================
 const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogout, onNavigateLogin }) => {
   const { isDark } = useTheme();
-  const [activeTab, setActiveTab] = useState('home'); // 'home' | 'search' | 'bookings' | 'profile' | 'admin'
+  const [activeTab, setActiveTabState] = useState(() => readInitialTab(isAdmin)); // 'home' | 'search' | 'bookings' | 'profile' | 'admin'
   const [globalSearch, setGlobalSearch] = useState('');
   const [category, setCategory] = useState('All');
   const [trialOnly, setTrialOnly] = useState(false);
@@ -737,12 +757,103 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
   // Live Role-Aware Bookings & Settlement State
   const [bookings, setBookings] = useState([]);
   const [loadingBookings, setLoadingBookings] = useState(false);
-  const [bookingRoleFilter, setBookingRoleFilter] = useState('ALL'); // 'ALL' | 'LEARNER' | 'TEACHER'
-  const [bookingViewMode, setBookingViewMode] = useState('board'); // 'board' | 'timetable'
+  const [bookingRoleFilter, setBookingRoleFilter] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('g2g-booking-role');
+      return ['ALL', 'LEARNER', 'TEACHER'].includes(saved) ? saved : 'ALL';
+    } catch {
+      return 'ALL';
+    }
+  });
+  const [bookingViewMode, setBookingViewMode] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('g2g-booking-view');
+      return saved === 'timetable' ? 'timetable' : 'board';
+    } catch {
+      return 'board';
+    }
+  });
   const [bookingSearch, setBookingSearch] = useState('');
   const [sessionDurations, setSessionDurations] = useState({});
   const [updatingBookingId, setUpdatingBookingId] = useState(null);
   const [settlementModal, setSettlementModal] = useState({ booking: null, step: 'payment' });
+
+  // History-aware tab navigation:
+  // - Reload restores the exact tab & view from URL hash / sessionStorage
+  // - Back from any sub-tab always returns to Home first
+  // - Back from Home exits the website naturally
+  const setActiveTab = (nextTab) => {
+    if (!VALID_TABS.includes(nextTab)) return;
+    if (nextTab === 'admin' && !isAdmin) return;
+    if (nextTab === activeTab) return;
+
+    try {
+      sessionStorage.setItem('g2g-active-tab', nextTab);
+    } catch {
+      // ignore
+    }
+
+    if (nextTab === 'home') {
+      if (window.history.state?.g2gTab && window.history.state.g2gTab !== 'home') {
+        window.history.back();
+        return;
+      }
+      window.history.replaceState({ g2gTab: 'home' }, '', '#home');
+      setActiveTabState('home');
+      return;
+    }
+
+    if (activeTab === 'home') {
+      window.history.pushState({ g2gTab: nextTab }, '', `#${nextTab}`);
+    } else {
+      window.history.replaceState({ g2gTab: nextTab }, '', `#${nextTab}`);
+    }
+    setActiveTabState(nextTab);
+  };
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('g2g-booking-role', bookingRoleFilter);
+    } catch {
+      // ignore
+    }
+  }, [bookingRoleFilter]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('g2g-booking-view', bookingViewMode);
+    } catch {
+      // ignore
+    }
+  }, [bookingViewMode]);
+
+  useEffect(() => {
+    const initialTab = activeTab;
+    if (window.history.state?.g2gTab !== initialTab) {
+      if (initialTab === 'home') {
+        window.history.replaceState({ g2gTab: 'home' }, '', '#home');
+      } else {
+        // Seed Home underneath so browser Back from a reloaded sub-tab returns to Home first
+        window.history.replaceState({ g2gTab: 'home' }, '', '#home');
+        window.history.pushState({ g2gTab: initialTab }, '', `#${initialTab}`);
+      }
+    }
+
+    const handlePopState = (e) => {
+      const hashTab = window.location.hash.replace(/^#/, '');
+      const next = e.state?.g2gTab || (VALID_TABS.includes(hashTab) ? hashTab : 'home');
+      const safeTab = next === 'admin' && !isAdmin ? 'home' : next;
+      try {
+        sessionStorage.setItem('g2g-active-tab', safeTab);
+      } catch {
+        // ignore
+      }
+      setActiveTabState(safeTab);
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [isAdmin]);
 
   // Live 1-Second Clock & Notifications State
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -2124,6 +2235,30 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onLogo
                                             “{b.learner_notes}”
                                           </p>
                                         )}
+                                        {(() => {
+                                          const contact = getBookingContact(b);
+                                          if (!contact.phone && !contact.email) return null;
+                                          return (
+                                            <div className="flex flex-wrap items-center gap-2 pt-1.5 text-[11px] font-bold">
+                                              {contact.phone && (
+                                                <a
+                                                  href={`tel:${contact.phone}`}
+                                                  className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 hover:underline"
+                                                >
+                                                  <Phone className="w-3 h-3 shrink-0" /> {contact.phone}
+                                                </a>
+                                              )}
+                                              {contact.email && (
+                                                <a
+                                                  href={`mailto:${contact.email}`}
+                                                  className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-300 hover:underline truncate max-w-[180px]"
+                                                >
+                                                  <Mail className="w-3 h-3 shrink-0" /> {contact.email}
+                                                </a>
+                                              )}
+                                            </div>
+                                          );
+                                        })()}
                                       </div>
 
                                       <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-white/10 text-xs font-bold">
@@ -2452,6 +2587,7 @@ export default function App() {
 
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
       if (currentUser) {
+        try { sessionStorage.removeItem('g2g-guest-mode'); } catch {}
         setUser(currentUser);
         try {
           const idToken = await currentUser.getIdToken();
@@ -2462,7 +2598,7 @@ export default function App() {
           );
 
           if (window.location.pathname.includes('login')) {
-            window.history.pushState({}, '', '/');
+            window.history.replaceState({}, '', '/' + (window.location.hash || ''));
           }
 
           if (res.ok) {
@@ -2495,14 +2631,28 @@ export default function App() {
           setRoute(isNewUser ? 'onboarding' : 'home');
         }
       } else {
-        setUser(null);
-        setLocalUserId(null);
-        setIsAdmin(false);
-        setAvatarId(null);
-        setRoute((currentRoute) => {
-          if (currentRoute === 'home' || currentRoute === 'onboarding') return 'landing';
-          return currentRoute;
-        });
+        let isStoredGuest = false;
+        try {
+          isStoredGuest = sessionStorage.getItem('g2g-guest-mode') === '1';
+        } catch {
+          // ignore
+        }
+
+        if (isStoredGuest) {
+          setUser({ isGuest: true, name: 'Guest' });
+          setLocalUserId(null);
+          setIsAdmin(false);
+          setRoute('home');
+        } else {
+          setUser(null);
+          setLocalUserId(null);
+          setIsAdmin(false);
+          setAvatarId(null);
+          setRoute((currentRoute) => {
+            if (currentRoute === 'home' || currentRoute === 'onboarding') return 'landing';
+            return currentRoute;
+          });
+        }
       }
       setIsInitializing(false);
     });
@@ -2511,12 +2661,17 @@ export default function App() {
   }, []);
 
   const handleGuestLogin = () => {
+    try {
+      sessionStorage.setItem('g2g-guest-mode', '1');
+    } catch {
+      // ignore
+    }
     setUser({ isGuest: true, name: 'Guest' });
     setLocalUserId(null);
     setIsAdmin(false);
     setRoute('home');
     if (window.location.pathname.includes('login')) {
-        window.history.pushState({}, '', '/');
+      window.history.replaceState({}, '', '/' + (window.location.hash || '#home'));
     }
   };
 
@@ -2531,11 +2686,21 @@ export default function App() {
       try { await signOut(auth); } 
       catch (error) { console.error("Error signing out", error); }
     }
+    try {
+      sessionStorage.removeItem('g2g-guest-mode');
+      sessionStorage.removeItem('g2g-active-tab');
+      sessionStorage.removeItem('g2g-booking-view');
+      sessionStorage.removeItem('g2g-booking-role');
+      sessionStorage.removeItem('g2g-profile-subtab');
+    } catch {
+      // ignore
+    }
     setUser(null);
     setLocalUserId(null);
     setIsAdmin(false);
     setAvatarId(null);
     setRoute('landing');
+    window.history.replaceState({}, '', '/');
   };
 
   if (isInitializing) {

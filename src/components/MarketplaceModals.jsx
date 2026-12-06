@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   X, Sparkles, Clock, Check, Star, MapPin, ShieldCheck,
-  Calendar, AlertCircle, Zap, Award
+  Calendar, AlertCircle, Zap, Award, Phone, Mail
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import Loader from '../ui/Loader.jsx';
@@ -12,6 +12,9 @@ import {
   DEFAULT_MAX_DAILY_SESSIONS,
   getListingSchedule,
   saveStoredListingSchedule,
+  saveStoredListingContact,
+  saveStoredBookingContact,
+  isValidPhone,
   getLocalDateKey,
   formatTime12h,
 } from '../utils/listingLimits.js';
@@ -80,6 +83,8 @@ export function CreateListingModal({
     pricing_type: 'PER_HOUR',
     price: '400',
     max_daily_sessions: String(DEFAULT_MAX_DAILY_SESSIONS),
+    contact_phone: '',
+    contact_email: user?.email || '',
     trial_available: true,
   });
   const [scheduleSlots, setScheduleSlots] = useState(() =>
@@ -125,6 +130,9 @@ export function CreateListingModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    if (user?.email && !form.contact_email) {
+      setForm((prev) => ({ ...prev, contact_email: user.email }));
+    }
     if (teachSkills.length > 0 && !form.skill_id) {
       setForm((prev) => ({ ...prev, skill_id: teachSkills[0].skill_id }));
     }
@@ -153,6 +161,10 @@ export function CreateListingModal({
     }
 
     setError('');
+    if (!isValidPhone(form.contact_phone)) {
+      setError('Please enter a valid phone number (at least 10 digits) so students can contact you.');
+      return;
+    }
     const parsedDailyLimit = Math.max(0, Math.floor(Number(form.max_daily_sessions || 0)));
     const validSlots = scheduleSlots.filter((s) => s.date && s.start_time && s.end_time);
 
@@ -183,6 +195,8 @@ export function CreateListingModal({
         price: Number(form.price || 0),
         max_daily_sessions: parsedDailyLimit,
         schedule_slots: sortedSlots,
+        contact_phone: form.contact_phone.trim(),
+        contact_email: form.contact_email.trim() || null,
         trial_available: form.trial_available,
       };
 
@@ -202,12 +216,22 @@ export function CreateListingModal({
       if (data.listing?.listing_id) {
         saveStoredDailyLimit(data.listing.listing_id, parsedDailyLimit);
         saveStoredListingSchedule(data.listing.listing_id, sortedSlots);
+        saveStoredListingContact(data.listing.listing_id, {
+          phone: form.contact_phone.trim(),
+          email: form.contact_email.trim(),
+        });
       }
       setScheduleSlots(
         Array.from({ length: DEFAULT_MAX_DAILY_SESSIONS }, (_, idx) => createDefaultSessionSlot(idx))
       );
       emitSync(['listings', 'profile']);
-      onListingCreated?.({ ...data.listing, max_daily_sessions: parsedDailyLimit, schedule_slots: sortedSlots });
+      onListingCreated?.({
+        ...data.listing,
+        max_daily_sessions: parsedDailyLimit,
+        schedule_slots: sortedSlots,
+        contact_phone: form.contact_phone.trim(),
+        contact_email: form.contact_email.trim() || null,
+      });
       onClose();
     } catch (err) {
       setError(err.message);
@@ -512,6 +536,53 @@ export function CreateListingModal({
                 </div>
               </div>
 
+              {/* Mentor Contact Details (Phone Mandatory, Email Optional/Temporary) */}
+              <div className="rounded-2xl bg-[#f8f8f6] dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 p-4 space-y-3">
+                <div>
+                  <label className="block text-xs font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                    Your Contact Details
+                  </label>
+                  <p className="text-[11px] text-slate-500 dark:text-gray-400 mt-0.5">
+                    Shared with booked students to coordinate your session. Phone number is mandatory.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400 mb-1.5 ml-1">
+                      Phone Number *
+                    </label>
+                    <div className="relative">
+                      <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="tel"
+                        required
+                        value={form.contact_phone}
+                        onChange={(e) => setForm({ ...form, contact_phone: e.target.value })}
+                        placeholder="e.g. +91 98765 43210"
+                        className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-white dark:bg-[#0d101d] border border-slate-200/70 dark:border-white/10 text-xs font-bold text-slate-900 dark:text-white outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400 mb-1.5 ml-1">
+                      Email (Optional / Temporary)
+                    </label>
+                    <div className="relative">
+                      <Mail className="w-3.5 h-3.5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="email"
+                        value={form.contact_email}
+                        onChange={(e) => setForm({ ...form, contact_email: e.target.value })}
+                        placeholder="Optional contact email"
+                        className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-white dark:bg-[#0d101d] border border-slate-200/70 dark:border-white/10 text-xs font-medium text-slate-900 dark:text-white outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               {/* Optional 48-Hour Trial Toggle */}
               <label className="flex items-center justify-between p-4 rounded-2xl bg-[#e2e3f8]/60 dark:bg-indigo-500/10 border border-indigo-500/15 cursor-pointer">
                 <div>
@@ -571,6 +642,8 @@ export function ListingBookingModal({
   const [bookingType, setBookingType] = useState('INSTANT');
   const [startTime, setStartTime] = useState('');
   const [notes, setNotes] = useState('');
+  const [studentPhone, setStudentPhone] = useState('');
+  const [studentEmail, setStudentEmail] = useState(user?.email || '');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -579,8 +652,11 @@ export function ListingBookingModal({
       setBookingType(listing.trial_available ? 'TRIAL' : 'INSTANT');
       setError('');
       setNotes('');
+      if (user?.email && !studentEmail) {
+        setStudentEmail(user.email);
+      }
     }
-  }, [listing]);
+  }, [listing, user]);
 
   if (!listing) return null;
 
@@ -605,6 +681,10 @@ export function ListingBookingModal({
       setError(`Daily session limit reached (${maxDailySessions}/${maxDailySessions} sessions today). Please try again tomorrow.`);
       return;
     }
+    if (!isValidPhone(studentPhone)) {
+      setError('Please enter a valid phone number (at least 10 digits) so the mentor can reach you.');
+      return;
+    }
 
     setSubmitting(true);
     setError('');
@@ -621,6 +701,8 @@ export function ListingBookingModal({
           booking_type: bookingType,
           start_time: startTime ? new Date(startTime).toISOString() : null,
           learner_notes: notes,
+          learner_phone: studentPhone.trim(),
+          learner_email: studentEmail.trim() || null,
         }),
       });
       const data = await res.json();
@@ -628,6 +710,12 @@ export function ListingBookingModal({
         throw new Error(data.message || 'Could not send booking request');
       }
 
+      if (data.booking?.booking_id) {
+        saveStoredBookingContact(data.booking.booking_id, {
+          phone: studentPhone.trim(),
+          email: studentEmail.trim(),
+        });
+      }
       emitSync(['bookings', 'notifications', 'listings']);
       onBookingCreated?.(data.booking);
       onClose();
@@ -824,6 +912,41 @@ export function ListingBookingModal({
                     placeholder="What topic would you like to start with?"
                     className="w-full px-4 py-3 rounded-2xl bg-[#f4f4f1] dark:bg-white/[0.05] text-xs font-medium text-slate-900 dark:text-white outline-none"
                   />
+                </div>
+              </div>
+
+              {/* Student Contact Details (Phone Mandatory, Email Optional/Temporary) */}
+              <div className="rounded-2xl bg-[#f8f8f6] dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                    Your Contact Details
+                  </span>
+                  <span className="text-[10px] font-semibold text-slate-400">
+                    Phone mandatory · Email optional
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="relative">
+                    <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="tel"
+                      required
+                      value={studentPhone}
+                      onChange={(e) => setStudentPhone(e.target.value)}
+                      placeholder="Your phone number *"
+                      className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-white dark:bg-[#0d101d] border border-slate-200/70 dark:border-white/10 text-xs font-bold text-slate-900 dark:text-white outline-none"
+                    />
+                  </div>
+                  <div className="relative">
+                    <Mail className="w-3.5 h-3.5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="email"
+                      value={studentEmail}
+                      onChange={(e) => setStudentEmail(e.target.value)}
+                      placeholder="Email (optional / temporary)"
+                      className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-white dark:bg-[#0d101d] border border-slate-200/70 dark:border-white/10 text-xs font-medium text-slate-900 dark:text-white outline-none"
+                    />
+                  </div>
                 </div>
               </div>
 

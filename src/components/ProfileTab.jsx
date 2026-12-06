@@ -34,7 +34,22 @@ export default function ProfileTab({
   const isGuest = Boolean(user?.isGuest);
 
   const [loading, setLoading] = useState(true);
-  const [subTab, setSubTab] = useState('skills'); // 'skills' | 'listings' | 'availability' | 'reviews' | 'edit'
+  const [subTab, setSubTab] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('g2g-profile-subtab');
+      return ['skills', 'listings', 'reviews', 'edit'].includes(saved) ? saved : 'skills';
+    } catch {
+      return 'skills';
+    }
+  });
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('g2g-profile-subtab', subTab);
+    } catch {
+      // ignore
+    }
+  }, [subTab]);
   const [savingProfile, setSavingProfile] = useState(false);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const [avatarCollection, setAvatarCollection] = useState('All');
