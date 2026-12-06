@@ -463,22 +463,13 @@ export default function ProfileTab({
             </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => setSubTab('edit')}
-              className="py-3 px-4 rounded-2xl bg-[#2563eb] hover:bg-blue-600 text-white text-sm font-bold shadow-lg shadow-blue-600/20 transition cursor-pointer flex items-center justify-center gap-2"
-            >
-              <Edit3 className="w-4 h-4" /> Edit Profile
-            </button>
-            <button
-              type="button"
-              onClick={() => setSubTab('availability')}
-              className="py-3 px-4 rounded-2xl bg-[#f4f4f1] hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-900 dark:text-white text-sm font-bold transition cursor-pointer"
-            >
-              Set Schedule
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setSubTab('edit')}
+            className="w-full py-3 px-4 rounded-2xl bg-[#2563eb] hover:bg-blue-600 text-white text-sm font-bold shadow-lg shadow-blue-600/20 transition cursor-pointer flex items-center justify-center gap-2"
+          >
+            <Edit3 className="w-4 h-4" /> Edit Profile
+          </button>
 
           <div className="grid grid-cols-3 divide-x divide-slate-200/80 dark:divide-white/10 pt-2 border-t border-slate-100 dark:border-white/10 text-center">
             <div className="px-2">
@@ -494,9 +485,9 @@ export default function ProfileTab({
               </span>
             </div>
             <div className="px-2">
-              <span className="text-[11px] font-semibold text-slate-400 block">Weekly Slots</span>
+              <span className="text-[11px] font-semibold text-slate-400 block">Completed</span>
               <span className="text-xl font-extrabold text-slate-950 dark:text-white mt-0.5 block">
-                {availability.length}
+                {stats.completed_sessions || 0}
               </span>
             </div>
           </div>
@@ -532,7 +523,7 @@ export default function ProfileTab({
             </div>
 
             <div
-              onClick={() => setSubTab('availability')}
+              onClick={() => setSubTab('skills')}
               className="rounded-3xl bg-[#f3efe2] dark:bg-amber-500/15 p-5 cursor-pointer hover:scale-[1.01] transition-transform"
             >
               <div className="flex items-start justify-between">

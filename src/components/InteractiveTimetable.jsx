@@ -691,26 +691,32 @@ export function BookingsScheduleTimetable({
                 </>
               )}
 
-              {(b.status === 'ACCEPTED' || b.status === 'ACTIVE') && (
-                <>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => onBookingAction(b.booking_id, 'COMPLETE')}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer"
-                  >
-                    End Session & Settle
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => onBookingAction(b.booking_id, 'CANCEL')}
-                    className="px-3.5 py-2 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-300 text-xs font-bold cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                </>
-              )}
+              {(b.status === 'ACCEPTED' || b.status === 'ACTIVE') && (() => {
+                const timer = formatLiveSessionTimer(b, nowMs);
+                const isScheduled = timer?.phase === 'scheduled';
+                return (
+                  <>
+                    {!isScheduled && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => onBookingAction(b.booking_id, 'COMPLETE')}
+                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer"
+                      >
+                        End Session & Settle
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onBookingAction(b.booking_id, 'CANCEL')}
+                      className="px-3.5 py-2 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-300 text-xs font-bold cursor-pointer"
+                    >
+                      {isScheduled ? 'Cancel Session' : 'Cancel'}
+                    </button>
+                  </>
+                );
+              })()}
 
               {b.status === 'COMPLETED' && (
                 <>

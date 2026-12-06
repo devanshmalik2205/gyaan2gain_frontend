@@ -2499,26 +2499,41 @@ const MainApp = ({ user, localUserId, isAdmin, avatarId, onAvatarUpdated, onAcco
                                         </div>
                                       )}
 
-                                      {(b.status === 'ACCEPTED' || b.status === 'ACTIVE') && (
-                                        <div className="grid grid-cols-3 gap-1.5 pt-1">
-                                          <button
-                                            type="button"
-                                            disabled={busy}
-                                            onClick={() => handleBookingAction(b.booking_id, 'COMPLETE')}
-                                            className="col-span-2 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
-                                          >
-                                            End & Settle
-                                          </button>
-                                          <button
-                                            type="button"
-                                            disabled={busy}
-                                            onClick={() => handleBookingAction(b.booking_id, 'CANCEL')}
-                                            className="py-1.5 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-300 text-xs font-bold cursor-pointer"
-                                          >
-                                            Cancel
-                                          </button>
-                                        </div>
-                                      )}
+                                      {(b.status === 'ACCEPTED' || b.status === 'ACTIVE') && (() => {
+                                        const timer = formatLiveSessionTimer(b, nowMs, listings);
+                                        if (timer.phase === 'scheduled') {
+                                          return (
+                                            <button
+                                              type="button"
+                                              disabled={busy}
+                                              onClick={() => handleBookingAction(b.booking_id, 'CANCEL')}
+                                              className="w-full py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-300 text-xs font-bold cursor-pointer"
+                                            >
+                                              Cancel Session
+                                            </button>
+                                          );
+                                        }
+                                        return (
+                                          <div className="grid grid-cols-3 gap-1.5 pt-1">
+                                            <button
+                                              type="button"
+                                              disabled={busy}
+                                              onClick={() => handleBookingAction(b.booking_id, 'COMPLETE')}
+                                              className="col-span-2 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+                                            >
+                                              End & Settle
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={busy}
+                                              onClick={() => handleBookingAction(b.booking_id, 'CANCEL')}
+                                              className="py-1.5 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-300 text-xs font-bold cursor-pointer"
+                                            >
+                                              Cancel
+                                            </button>
+                                          </div>
+                                        );
+                                      })()}
 
                                       {b.status === 'COMPLETED' && (
                                         <div className="space-y-1.5 pt-1">
